@@ -1,0 +1,20 @@
+[package]
+name = "fwdi-cli"
+description = "Official native Rust CLI (fwdi) for Forward Intelligence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[[bin]]
+name = "fwdi"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+fwdi-client = { version = "1.0.0-alpha.1", path = "../fwdi-client" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
