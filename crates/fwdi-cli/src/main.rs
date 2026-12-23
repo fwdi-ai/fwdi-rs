@@ -12,7 +12,7 @@ use std::process::ExitCode;
 #[derive(Parser)]
 #[command(
     name = "fwdi",
-    version,
+    version = concat!(env!("CARGO_PKG_VERSION"), " (rust, contract v1)"),
     about = "Forward Intelligence native CLI (control plane & inference)"
 )]
 struct Cli {

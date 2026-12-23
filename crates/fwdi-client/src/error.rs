@@ -349,7 +349,6 @@ pub struct UpdateDeploymentRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeploymentListResponse {
-    #[serde(default)]
     pub deployments: Vec<DeploymentRecord>,
     #[serde(default)]
     pub next_cursor: Option<String>,

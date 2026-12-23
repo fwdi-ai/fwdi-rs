@@ -1,23 +1,95 @@
 name: Release Cross-Platform Binaries
 
 on:
+  workflow_dispatch:
+    inputs:
+      publish_crates:
+        description: Publish an existing release tag after crates.io trusted publishing is configured
+        required: true
+        type: boolean
+        default: false
   push:
     tags:
       - "v*"
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
+  verify:
+    if: github.repository == 'fwdi-ai/fwdi-rs'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release ref and run conformance
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+            version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name=="fwdi-cli") | .version')
+            test "$GITHUB_REF_NAME" = "v$version"
+          else
+            test "$GITHUB_REF" = refs/heads/test || test "$GITHUB_REF" = refs/heads/main
+          fi
+          cargo test --workspace --locked
+          cargo build --locked --package fwdi-cli
+      - name: Package and scan all crates
+        run: |
+          cargo package --workspace --locked
+          curl -fsSL https://raw.githubusercontent.com/fwdi-ai/fwdi-python/299af7c683d4bac9212404d8bd098260ddf7aa07/scripts/scan_dist_artifacts.py -o "$RUNNER_TEMP/scanner.py"
+          echo "fc5bae78fee787cec9d147f182f63c1af699ffaa725c6f9a308c5d4564fd57b4  $RUNNER_TEMP/scanner.py" | sha256sum -c -
+          for archive in target/package/*.crate; do
+            cp "$archive" "$RUNNER_TEMP/$(basename "$archive" .crate).tar.gz"
+          done
+          python3 -I "$RUNNER_TEMP/scanner.py" "$RUNNER_TEMP"/fwdi*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cli
+          path: target/debug/fwdi
+          if-no-files-found: error
+          retention-days: 1
+
+  qualify:
+    needs: verify
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/qualify-test.yml
+
+  # Each crate needs a manual first release and an individual trust configuration.
+  publish-crates:
+    needs: qualify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_crates && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the complete workspace before requesting publish access
+        run: cargo publish --workspace --locked --dry-run
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish in dependency order using a temporary token
+        run: cargo publish --workspace --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
   build:
+    needs: qualify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     strategy:
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: fwdi-linux-x86_64
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact: fwdi-darwin-arm64
           - os: windows-latest
@@ -25,11 +97,14 @@ jobs:
             artifact: fwdi-windows-x86_64.exe
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - run: cargo build --release --package fwdi-cli --target ${{ matrix.target }}
+      - run: cargo build --locked --release --package fwdi-cli --target ${{ matrix.target }}
       - name: Archive & checksum
         shell: bash
         run: |
@@ -40,7 +115,7 @@ jobs:
             cp "target/${{ matrix.target }}/release/fwdi" "dist/${{ matrix.artifact }}"
           fi
           sha256sum "dist/${{ matrix.artifact }}" > "dist/${{ matrix.artifact }}.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: dist/*

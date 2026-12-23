@@ -364,3 +364,14 @@ async fn service_account_mints_distinct_tokens_per_audience() {
     assert_eq!(auths[0], "Bearer jwt_for_https://bff.fwdi.ai");
     assert_eq!(auths[1], "Bearer jwt_for_https://api.fwdi.ai");
 }
+
+#[test]
+fn deployment_page_requires_an_explicit_list() {
+    use fwdi_client::DeploymentListResponse;
+
+    for invalid in [r#"{}"#, r#"{"items":[]}"#, r#"{"deployments":null}"#] {
+        assert!(serde_json::from_str::<DeploymentListResponse>(invalid).is_err());
+    }
+    let empty: DeploymentListResponse = serde_json::from_str(r#"{"deployments":[]}"#).unwrap();
+    assert!(empty.deployments.is_empty());
+}
