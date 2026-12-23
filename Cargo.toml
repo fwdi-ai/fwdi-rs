@@ -3,10 +3,11 @@ resolver = "2"
 members = [
     "crates/fwdi-client",
     "crates/fwdi-cli",
+    "crates/fwdi",
 ]
 
 [workspace.package]
-version = "1.0.0-alpha.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
