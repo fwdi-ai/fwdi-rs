@@ -185,7 +185,7 @@ def generate_rust_sdk_docs(repo_root: Path, out_dir: Path) -> list[Path]:
     method_files = [
         (client_src / "lib.rs", "Core, Inference & Deployments"),
         (client_src / "resources" / "identity.rs", "Identity, Keys, Usage & Audit"),
-        (client_src / "resources" / "ai.rs", "Files, Batches, Agents, Training & Evals"),
+        (client_src / "resources" / "ai.rs", "Files, Batches, Agent Factory, Training & Evals"),
         (client_src / "resources" / "infra.rs", "Clusters, Sandboxes, Volumes, Compute & Apps"),
     ]
     all_sections: list[tuple[str, list[dict[str, str]]]] = []

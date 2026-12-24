@@ -1,9 +1,9 @@
 # Forward Intelligence Rust SDK & Native CLI (`fwdi-rs`)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-docs.fwdi.ai-0C6DFF.svg)](https://docs.fwdi.ai)
+[![Docs](https://img.shields.io/badge/docs-fwdi.ai%2Fdocs-0C6DFF.svg)](https://fwdi.ai/docs)
 
-Official async Rust SDK (`fwdi` / `fwdi-client`) and single-binary native CLI (`fwdi`) for **Forward Intelligence** (`api.fwdi.ai`, `bff.fwdi.ai`, and `auth.fwdi.ai`). Built on `reqwest` with `rustls-tls` and zero OpenSSL dependencies.
+Official async Rust SDK (`fwdi` / `fwdi-client`) and single-binary native CLI (`fwdi`) for **Forward Intelligence** (`api.fwdi.ai`, `bff.fwdi.ai`, and `auth.fwdi.ai`). Operate Agent Factory, Model Factory, Inference, and Compute with `reqwest` + `rustls-tls` and zero OpenSSL dependencies.
 
 ## Install
 
@@ -51,11 +51,11 @@ println!("Enabled models: {}", models.len());
 
 | Resource | Link |
 | :--- | :--- |
-| **Quickstart & Platform Guides** | [docs.fwdi.ai/guides/quickstart](https://docs.fwdi.ai/guides/quickstart) |
-| **CLI Reference (Python + Rust matrix)** | [docs.fwdi.ai/cli/overview](https://docs.fwdi.ai/cli/overview) |
-| **Rust SDK Reference** | [docs.fwdi.ai/sdk/rust/overview](https://docs.fwdi.ai/sdk/rust/overview) |
-| **Interactive API Reference (OpenAPI 3.1)** | [docs.fwdi.ai/api-reference/overview](https://docs.fwdi.ai/api-reference/overview) |
-| **Coding Agent Skill & Docs MCP** | [fwdi.ai/skill.md](https://fwdi.ai/skill.md) · `https://docs.fwdi.ai/mcp` |
+| **Quickstart & Platform Guides** | [fwdi.ai/docs/guides/quickstart](https://fwdi.ai/docs/guides/quickstart) |
+| **CLI Reference (Python + Rust matrix)** | [fwdi.ai/docs/cli/overview](https://fwdi.ai/docs/cli/overview) |
+| **Rust SDK Reference** | [fwdi.ai/docs/sdk/rust/overview](https://fwdi.ai/docs/sdk/rust/overview) |
+| **Interactive API Reference (OpenAPI 3.1)** | [fwdi.ai/docs/api-reference/overview](https://fwdi.ai/docs/api-reference/overview) |
+| **Coding Agent Skill & Docs MCP** | [fwdi.ai/skill.md](https://fwdi.ai/skill.md) · `https://fwdi.ai/docs/mcp` |
 
 ## Verify Locally
 

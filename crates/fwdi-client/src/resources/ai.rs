@@ -201,7 +201,7 @@ impl ForwardClient {
         )))
     }
 
-    // ---- Agents (api.fwdi.ai `/v1/agent/*` with bff.fwdi.ai `/v1/agents/*` fallback on 404) ----
+    // ---- Agent Factory (api.fwdi.ai `/v1/agent/*` with bff.fwdi.ai `/v1/agents/*` fallback on 404) ----
 
     async fn agent_request(
         &self,
