@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1.7
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+
+ARG TARGETARCH
+
+LABEL org.opencontainers.image.title="fwdi" \
+      org.opencontainers.image.description="Official Forward Intelligence native Rust CLI" \
+      org.opencontainers.image.url="https://www.forwardintelligence.ai/docs" \
+      org.opencontainers.image.source="https://github.com/fwdi-ai/fwdi-rs" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+COPY --chmod=0755 bin/fwdi-linux-${TARGETARCH} /usr/local/bin/fwdi
+
+ENTRYPOINT ["/usr/local/bin/fwdi"]
