@@ -58,10 +58,10 @@ jobs:
       id-token: write
     uses: ./.github/workflows/qualify-test.yml
 
-  # Each crate needs a manual first release and an individual trust configuration.
+  # Trusted Publishing (OIDC) is configured and enforced (`trustpub_only=true`) for fwdi-client, fwdi, and fwdi-cli.
   publish-crates:
     needs: qualify
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_crates && github.ref_type == 'tag'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.publish_crates && github.ref_type == 'tag')
     runs-on: ubuntu-latest
     environment: crates-io
     permissions:
