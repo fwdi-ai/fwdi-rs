@@ -1,0 +1,68 @@
+//! Typed access to the Forward Intelligence SDK and model catalog.
+//!
+//! ```no_run
+//! use fwdi::{ForwardClient, ClientError, list_models};
+//!
+//! async fn model_ids(client: &ForwardClient) -> Result<Vec<String>, ClientError> {
+//!     let models = list_models(client).await?;
+//!     Ok(models.into_iter().map(|model| model.id).collect())
+//! }
+//! ```
+
+pub use fwdi_client::{
+    AuthMode, ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream,
+    ChatDeltaMessage, CliExitCode, ClientError, ClusterAuditLogsQuery, CreateBatchRequest,
+    CreateDeploymentRequest, CreateFederationRuleRequest, CreateKeyRequest,
+    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DEFAULT_API_BASE_URL,
+    DEFAULT_AUTH_URL, DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH, DelegateAgentRunRequest,
+    DeploymentListResponse, DeploymentRecord, DynamicClientRegistrationResponse,
+    EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ForkSandboxRequest,
+    ForwardApiError, ForwardClient, ForwardClientConfig, OAuthTokenResponse, OidcProvider,
+    PkcePair, RequestOptions, RotateKeyResult, SseEvent, SseParser, UpdateDeploymentRequest,
+    UpdateServiceAccountRequest, build_localhost_redirect_uri, build_oauth_authorize_url,
+    compute_pkce_s256_challenge, exchange_oauth_authorization_code, generate_oauth_state,
+    generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client,
+};
+use serde::Deserialize;
+
+/// A model visible to the authenticated principal.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub struct Model {
+    pub id: String,
+    pub owned_by: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Catalog {
+    data: Vec<Model>,
+}
+
+/// Fetch the model catalog in API order. Invalid responses propagate as JSON errors.
+pub async fn list_models(client: &ForwardClient) -> Result<Vec<Model>, ClientError> {
+    let catalog: Catalog = serde_json::from_value(client.list_models().await?)?;
+    Ok(catalog.data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn catalog_preserves_order_and_accepts_additive_fields() {
+        let response: Catalog = serde_json::from_value(json!({
+            "data": [{"id": "b", "object": "model"}, {"id": "a", "owned_by": "example"}]
+        }))
+        .unwrap();
+        assert_eq!(response.data[0].id, "b");
+        assert_eq!(response.data[0].owned_by, None);
+        assert_eq!(response.data[1].owned_by.as_deref(), Some("example"));
+    }
+
+    #[test]
+    fn missing_data_or_model_id_is_an_error() {
+        for invalid in [json!({}), json!({"data": [{}]})] {
+            assert!(serde_json::from_value::<Catalog>(invalid).is_err());
+        }
+    }
+}

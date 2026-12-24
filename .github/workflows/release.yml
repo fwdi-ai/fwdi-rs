@@ -1,46 +1,323 @@
 name: Release Cross-Platform Binaries
 
 on:
+  workflow_dispatch:
+    inputs:
+      publish_crates:
+        description: Publish an existing release tag after crates.io trusted publishing is configured
+        required: true
+        type: boolean
+        default: false
   push:
     tags:
       - "v*"
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
+  verify:
+    if: github.repository == 'fwdi-ai/fwdi-rs'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release ref and run conformance
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+            version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name=="fwdi-cli") | .version')
+            test "$GITHUB_REF_NAME" = "v$version"
+          else
+            test "$GITHUB_REF" = refs/heads/test || test "$GITHUB_REF" = refs/heads/main
+          fi
+          cargo test --workspace --locked
+          cargo build --locked --package fwdi-cli
+      - name: Package and scan all crates
+        run: |
+          cargo package --workspace --locked
+          curl -fsSL https://raw.githubusercontent.com/fwdi-ai/fwdi-python/299af7c683d4bac9212404d8bd098260ddf7aa07/scripts/scan_dist_artifacts.py -o "$RUNNER_TEMP/scanner.py"
+          echo "fc5bae78fee787cec9d147f182f63c1af699ffaa725c6f9a308c5d4564fd57b4  $RUNNER_TEMP/scanner.py" | sha256sum -c -
+          for archive in target/package/*.crate; do
+            cp "$archive" "$RUNNER_TEMP/$(basename "$archive" .crate).tar.gz"
+          done
+          python3 -I "$RUNNER_TEMP/scanner.py" "$RUNNER_TEMP"/fwdi*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cli
+          path: target/debug/fwdi
+          if-no-files-found: error
+          retention-days: 1
+
+  qualify:
+    needs: verify
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/qualify-test.yml
+
+  # Each crate needs a manual first release and an individual trust configuration.
+  publish-crates:
+    needs: qualify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_crates && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the complete workspace before requesting publish access
+        run: cargo publish --workspace --locked --dry-run
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish in dependency order using a temporary token
+        run: cargo publish --workspace --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
   build:
+    needs: qualify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: fwdi-linux-x86_64
-          - os: macos-14
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            artifact: fwdi-linux-arm64
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact: fwdi-darwin-arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact: fwdi-darwin-x86_64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: fwdi-windows-x86_64.exe
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - run: cargo build --release --package fwdi-cli --target ${{ matrix.target }}
-      - name: Archive & checksum
+      - name: Build release binary
+        run: cargo build --locked --release --package fwdi-cli --target ${{ matrix.target }}
+      - name: Stage release artifact
         shell: bash
         run: |
           mkdir -p dist
-          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
             cp "target/${{ matrix.target }}/release/fwdi.exe" "dist/${{ matrix.artifact }}"
           else
             cp "target/${{ matrix.target }}/release/fwdi" "dist/${{ matrix.artifact }}"
+            chmod +x "dist/${{ matrix.artifact }}"
           fi
-          sha256sum "dist/${{ matrix.artifact }}" > "dist/${{ matrix.artifact }}.sha256"
-      - uses: actions/upload-artifact@v4
+      - name: Detect optional code-signing credentials
+        id: signing
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -n "${APPLE_CERTIFICATE:-}" && -n "${APPLE_CERTIFICATE_PASSWORD:-}" && -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -n "${WINDOWS_CERTIFICATE:-}" && -n "${WINDOWS_CERTIFICATE_PASSWORD:-}" ]]; then
+            echo "windows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "windows=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign and notarize macOS binary (optional)
+        if: runner.os == 'macOS' && steps.signing.outputs.macos == 'true'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/fwdi-signing.keychain-db"
+          KEYCHAIN_PASS=$(openssl rand -hex 24)
+          CERT_PATH="$RUNNER_TEMP/apple-cert.p12"
+          ZIP_PATH="$RUNNER_TEMP/notarize.zip"
+          trap 'rm -f "$CERT_PATH" "$ZIP_PATH"; security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true' EXIT
+
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "dist/${{ matrix.artifact }}"
+          codesign --verify --strict --verbose=2 "dist/${{ matrix.artifact }}"
+
+          if [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+            ditto -c -k --keepParent "dist/${{ matrix.artifact }}" "$ZIP_PATH"
+            xcrun notarytool submit "$ZIP_PATH" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --wait
+          fi
+      - name: Sign Windows binary with Authenticode (optional)
+        if: runner.os == 'Windows' && steps.signing.outputs.windows == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $certPath = Join-Path $env:RUNNER_TEMP "windows-cert.pfx"
+          try {
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1
+            if (-not $signtool) {
+              throw "signtool.exe not found in Windows Kits SDK"
+            }
+            & $signtool.FullName sign /f $certPath /p $env:WINDOWS_CERTIFICATE_PASSWORD `
+              /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 "dist\${{ matrix.artifact }}"
+            if ($LASTEXITCODE -ne 0) {
+              throw "signtool failed with exit code $LASTEXITCODE"
+            }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $certPath
+          }
+      - name: Compute per-artifact SHA-256
+        shell: bash
+        run: |
+          cd dist
+          sha256sum "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: dist/*
+          if-no-files-found: error
+
+  publish-release:
+    needs: [qualify, build]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fwdi-*
+          merge-multiple: true
+          path: release-assets
+      - name: Generate consolidated SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum \
+            fwdi-linux-x86_64 \
+            fwdi-linux-arm64 \
+            fwdi-darwin-arm64 \
+            fwdi-darwin-x86_64 \
+            fwdi-windows-x86_64.exe > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: sigstore/cosign-installer@faadad0cce49287aee09b3a48701e75088a2c6ad # v4.0.0
+      - name: Sign release artifacts and SHA256SUMS with Sigstore Cosign keyless OIDC
+        run: |
+          set -euo pipefail
+          cd release-assets
+          for file in \
+            fwdi-linux-x86_64 \
+            fwdi-linux-arm64 \
+            fwdi-darwin-arm64 \
+            fwdi-darwin-x86_64 \
+            fwdi-windows-x86_64.exe \
+            SHA256SUMS; do
+            cosign sign-blob --yes --bundle "${file}.sigstore.json" "${file}"
+          done
+      - name: Attest build provenance for release artifacts
+        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: |
+            release-assets/fwdi-linux-x86_64
+            release-assets/fwdi-linux-arm64
+            release-assets/fwdi-darwin-arm64
+            release-assets/fwdi-darwin-x86_64
+            release-assets/fwdi-windows-x86_64.exe
+            release-assets/SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes
+          fi
+
+  publish-container:
+    needs: qualify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push multi-arch OCI container image
+        id: build-push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/fwdi-ai/fwdi:${{ github.ref_name }}
+            ghcr.io/fwdi-ai/fwdi:latest
+          provenance: mode=max
+          sbom: true
+      - uses: sigstore/cosign-installer@faadad0cce49287aee09b3a48701e75088a2c6ad # v4.0.0
+      - name: Sign multi-arch OCI digest with Sigstore Cosign keyless OIDC
+        run: |
+          cosign sign --yes "ghcr.io/fwdi-ai/fwdi@${{ steps.build-push.outputs.digest }}"
+      - name: Attest container image provenance
+        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-name: ghcr.io/fwdi-ai/fwdi
+          subject-digest: ${{ steps.build-push.outputs.digest }}
+          push-to-registry: true

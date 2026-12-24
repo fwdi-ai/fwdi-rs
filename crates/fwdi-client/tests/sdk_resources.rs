@@ -1,0 +1,870 @@
+use fwdi_client::{
+    AuthMode, ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest,
+    CreateKeyRequest, CreateServiceAccountCredentialRequest, CreateServiceAccountRequest,
+    DelegateAgentRunRequest, EstimateAgentRunRequest, ForkSandboxRequest, ForwardClient,
+    ForwardClientConfig, SseEvent, SseParser, UpdateServiceAccountRequest,
+    build_localhost_redirect_uri, build_oauth_authorize_url, compute_pkce_s256_challenge,
+    exchange_oauth_authorization_code, generate_oauth_state, generate_pkce_s256,
+    register_oauth_client,
+};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+#[derive(Debug, Clone)]
+struct RecordedCall {
+    method: String,
+    target: String,
+    headers: BTreeMap<String, String>,
+    body: Vec<u8>,
+}
+
+type MockResponder =
+    Arc<dyn Fn(&RecordedCall) -> (u16, &'static str, Vec<(String, String)>, Vec<u8>) + Send + Sync>;
+
+async fn read_http_request(socket: &mut tokio::net::TcpStream) -> Option<RecordedCall> {
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 8192];
+    let header_end;
+    loop {
+        let n = socket.read(&mut buf).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        raw.extend_from_slice(&buf[..n]);
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+    }
+
+    let head_str = String::from_utf8_lossy(&raw[..header_end - 4]).to_string();
+    let mut lines = head_str.lines();
+    let first_line = lines.next().unwrap_or("");
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET").to_string();
+    let target = parts.next().unwrap_or("/").to_string();
+
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    let content_len = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    while raw.len() < header_end + content_len {
+        let n = socket.read(&mut buf).await.ok()?;
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+    }
+    let body = raw[header_end..raw.len().min(header_end + content_len)].to_vec();
+
+    Some(RecordedCall {
+        method,
+        target,
+        headers,
+        body,
+    })
+}
+
+async fn spawn_router_server(responder: MockResponder) -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let calls = Arc::new(Mutex::new(Vec::<RecordedCall>::new()));
+    let calls_bg = calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let Some(call) = read_http_request(&mut socket).await else {
+                continue;
+            };
+            calls_bg.lock().unwrap().push(call.clone());
+            let (status, content_type, extra_headers, body) = responder(&call);
+            let mut head = format!(
+                "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n",
+                body.len()
+            );
+            for (k, v) in extra_headers {
+                head.push_str(&format!("{k}: {v}\r\n"));
+            }
+            head.push_str("\r\n");
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(&body).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+
+    (format!("http://{addr}"), calls)
+}
+
+#[test]
+fn pkce_s256_matches_rfc7636_appendix_b_and_enforces_localhost_redirect() {
+    // RFC 7636 Appendix B canonical test vector:
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let expected = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    assert_eq!(compute_pkce_s256_challenge(verifier), expected);
+
+    let pair1 = generate_pkce_s256().unwrap();
+    let pair2 = generate_pkce_s256().unwrap();
+    assert_eq!(pair1.challenge_method, "S256");
+    assert_eq!(pair1.verifier.len(), 43);
+    assert_eq!(pair1.challenge.len(), 43);
+    assert_ne!(pair1.verifier, pair2.verifier);
+    assert_eq!(
+        compute_pkce_s256_challenge(&pair1.verifier),
+        pair1.challenge
+    );
+
+    let state = generate_oauth_state().unwrap();
+    assert!(state.len() >= 32);
+
+    let redirect = build_localhost_redirect_uri(45123);
+    assert_eq!(redirect, "http://localhost:45123/callback");
+    assert!(!redirect.contains("127.0.0.1"));
+
+    let auth_url = build_oauth_authorize_url(
+        "https://auth.fwdi.ai",
+        "cli_client_1",
+        &redirect,
+        &pair1,
+        &state,
+        Some("openid profile"),
+        Some("https://bff.fwdi.ai"),
+    )
+    .unwrap();
+    let parsed = url::Url::parse(&auth_url).unwrap();
+    assert_eq!(parsed.path(), "/v1/auth/oauth/authorize");
+    let qp: BTreeMap<_, _> = parsed.query_pairs().into_owned().collect();
+    assert_eq!(qp["response_type"], "code");
+    assert_eq!(qp["code_challenge_method"], "S256");
+    assert_eq!(qp["code_challenge"], pair1.challenge);
+    assert_eq!(qp["redirect_uri"], "http://localhost:45123/callback");
+    assert_eq!(qp["state"], state);
+}
+
+#[test]
+fn sse_parser_handles_split_utf8_crlf_comments_and_done() {
+    let mut parser = SseParser::new();
+    let raw = "\u{feff}: keep-alive\r\n\r\ndata: {\"id\":\"1\",\"choices\":[{\"delta\":{\"content\":\"Olá \"}}]}\r\n\r\ndata: {\"id\":\"2\",\"choices\":[{\"delta\":{\"content\":\"mundo\"}}]}\n\ndata: [DONE]\n\n";
+    let mut events = Vec::new();
+    // Feed 3 bytes at a time to aggressively split UTF-8 characters and CRLF across chunks.
+    for chunk in raw.as_bytes().chunks(3) {
+        events.extend(parser.push_bytes(chunk));
+    }
+    events.extend(parser.finish());
+    assert!(parser.is_done());
+    assert_eq!(events.len(), 3);
+    assert!(matches!(&events[0], SseEvent::Data(s) if s.contains("Olá ")));
+    assert!(matches!(&events[1], SseEvent::Data(s) if s.contains("mundo")));
+    assert_eq!(events[2], SseEvent::Done);
+}
+
+#[tokio::test]
+async fn chat_completions_stream_injects_stream_flag_and_parses_sse_chunks() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen_req = Arc::new(Mutex::new(None::<RecordedCall>));
+    let seen_bg = seen_req.clone();
+
+    tokio::spawn(async move {
+        if let Ok((mut socket, _)) = listener.accept().await
+            && let Some(call) = read_http_request(&mut socket).await
+        {
+            *seen_bg.lock().unwrap() = Some(call);
+            let sse_body = concat!(
+                ": stream started\n\n",
+                "data: {\"id\":\"chatcmpl_1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"open/qwen3.8-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hello\"}}]}\n\n",
+                "data: {\"id\":\"chatcmpl_1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"open/qwen3.8-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\", Forward!\"}}]}\n\n",
+                "data: {\"id\":\"chatcmpl_1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"open/qwen3.8-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: [DONE]\n\n"
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                sse_body.len(),
+                sse_body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+
+    let url = format!("http://{addr}");
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: url.clone(),
+        grid_base_url: url.clone(),
+        auth_url: url,
+        auth: AuthMode::ApiKey("fwk_test_stream_1234567890".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let stream = client
+        .chat_completions_stream(&json!({
+            "model": "open/qwen3.8-flash",
+            "messages": [{"role": "user", "content": "Say hello"}]
+        }))
+        .await
+        .unwrap();
+
+    let text = stream.collect_text().await.unwrap();
+    assert_eq!(text, "Hello, Forward!");
+
+    let recorded = seen_req.lock().unwrap().clone().unwrap();
+    assert_eq!(recorded.method, "POST");
+    assert_eq!(recorded.target, "/v1/chat/completions");
+    assert_eq!(
+        recorded.headers.get("accept").map(String::as_str),
+        Some("text/event-stream")
+    );
+    let req_json: serde_json::Value = serde_json::from_slice(&recorded.body).unwrap();
+    assert_eq!(req_json["stream"], json!(true));
+}
+
+#[tokio::test]
+async fn oauth_pkce_registration_exchange_and_refresh_flow() {
+    let (auth_url, calls) = spawn_router_server(Arc::new(|call| {
+        match (call.method.as_str(), call.target.as_str()) {
+            ("POST", "/v1/auth/oauth/register") => {
+                let body: serde_json::Value = serde_json::from_slice(&call.body).unwrap();
+                assert_eq!(body["redirect_uris"][0], "http://localhost:41234/callback");
+                assert_eq!(body["token_endpoint_auth_method"], "none");
+                let resp = json!({
+                    "client_id": "mcp_client_rust_test",
+                    "client_name": body["client_name"],
+                    "redirect_uris": body["redirect_uris"],
+                    "grant_types": ["authorization_code", "refresh_token"],
+                    "response_types": ["code"],
+                    "token_endpoint_auth_method": "none"
+                });
+                (
+                    201,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("POST", "/v1/auth/token") => {
+                let form_str = String::from_utf8_lossy(&call.body);
+                if form_str.contains("grant_type=authorization_code") {
+                    assert!(form_str.contains("code=test_code_abc"));
+                    assert!(
+                        form_str.contains("redirect_uri=http%3A%2F%2Flocalhost%3A41234%2Fcallback")
+                    );
+                    let resp = json!({
+                        "access_token": "jwt_initial_token",
+                        "refresh_token": "rt_initial_refresh",
+                        "token_type": "Bearer",
+                        "expires_in": 900
+                    });
+                    (
+                        200,
+                        "application/json",
+                        vec![],
+                        serde_json::to_vec(&resp).unwrap(),
+                    )
+                } else if form_str.contains("grant_type=refresh_token") {
+                    let resp = json!({
+                        "access_token": "jwt_rotated_token",
+                        "refresh_token": "rt_rotated_refresh",
+                        "token_type": "Bearer",
+                        "expires_in": 900
+                    });
+                    (
+                        200,
+                        "application/json",
+                        vec![],
+                        serde_json::to_vec(&resp).unwrap(),
+                    )
+                } else {
+                    (
+                        400,
+                        "application/json",
+                        vec![],
+                        b"{\"code\":\"INVALID_GRANT\"}".to_vec(),
+                    )
+                }
+            }
+            ("GET", "/v1/models") => {
+                let auth = call
+                    .headers
+                    .get("authorization")
+                    .map(String::as_str)
+                    .unwrap_or("");
+                if auth == "Bearer jwt_initial_token" {
+                    (
+                        401,
+                        "application/json",
+                        vec![],
+                        b"{\"code\":\"TOKEN_EXPIRED\",\"message\":\"expired\"}".to_vec(),
+                    )
+                } else {
+                    assert_eq!(auth, "Bearer jwt_rotated_token");
+                    (200, "application/json", vec![], b"{\"data\":[]}".to_vec())
+                }
+            }
+            _ => (
+                404,
+                "application/json",
+                vec![],
+                b"{\"code\":\"NOT_FOUND\"}".to_vec(),
+            ),
+        }
+    }))
+    .await;
+
+    let http = reqwest::Client::new();
+    let redirect = build_localhost_redirect_uri(41234);
+    let reg = register_oauth_client(&http, &auth_url, "Forward CLI", &redirect, None)
+        .await
+        .unwrap();
+    assert_eq!(reg.client_id, "mcp_client_rust_test");
+
+    let pkce = generate_pkce_s256().unwrap();
+    let tok = exchange_oauth_authorization_code(
+        &http,
+        &auth_url,
+        &reg.client_id,
+        "test_code_abc",
+        &redirect,
+        &pkce.verifier,
+        Some("https://api.fwdi.ai"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tok.access_token, "jwt_initial_token");
+    assert_eq!(tok.refresh_token.as_deref(), Some("rt_initial_refresh"));
+
+    // Verify AuthMode::OAuthTokens transparently refreshes on 401 and retries.
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: auth_url.clone(),
+        grid_base_url: auth_url.clone(),
+        auth_url: auth_url.clone(),
+        auth: AuthMode::OAuthTokens {
+            access_token: tok.access_token,
+            refresh_token: tok.refresh_token,
+            client_id: Some(reg.client_id),
+            auth_url,
+        },
+        ..Default::default()
+    })
+    .unwrap();
+
+    let models = client.list_models().await.unwrap();
+    assert_eq!(models["data"], json!([]));
+    assert!(calls.lock().unwrap().len() >= 4);
+}
+
+#[tokio::test]
+async fn all_resource_domains_route_with_strict_audience_separation() {
+    let poll_counter = Arc::new(Mutex::new(0usize));
+    let poll_bg = poll_counter.clone();
+
+    let (base_url, calls) = spawn_router_server(Arc::new(move |call| {
+        let path = call.target.split('?').next().unwrap_or(&call.target);
+        match (call.method.as_str(), path) {
+            ("POST", "/v1/oauth/token") => {
+                let body: serde_json::Value = serde_json::from_slice(&call.body).unwrap();
+                let res = body["resource"].as_str().unwrap_or("unknown");
+                let resp = json!({
+                    "access_token": format!("jwt_{res}"),
+                    "token_type": "Bearer",
+                    "expires_in": 900
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("GET", "/.well-known/openid-configuration") => (
+                200,
+                "application/json",
+                vec![],
+                b"{\"issuer\":\"https://auth.fwdi.ai\"}".to_vec(),
+            ),
+            ("GET", "/health") => (
+                200,
+                "application/json",
+                vec![],
+                b"{\"status\":\"ok\"}".to_vec(),
+            ),
+            ("GET", "/v1/files/file_1/content") => (
+                200,
+                "application/octet-stream",
+                vec![],
+                b"binary-file-payload".to_vec(),
+            ),
+            ("GET", "/v1/audit/export") => (
+                200,
+                "text/plain",
+                vec![],
+                b"{\"event\":\"audit_1\"}\n".to_vec(),
+            ),
+            ("GET", "/v1/batches/bat_1") => {
+                let mut cnt = poll_bg.lock().unwrap();
+                *cnt += 1;
+                if *cnt == 1 {
+                    (
+                        200,
+                        "application/json",
+                        vec![("X-Poll-After".to_string(), "0.01".to_string())],
+                        b"{\"id\":\"bat_1\",\"status\":\"in_progress\"}".to_vec(),
+                    )
+                } else {
+                    (
+                        200,
+                        "application/json",
+                        vec![],
+                        b"{\"id\":\"bat_1\",\"status\":\"completed\"}".to_vec(),
+                    )
+                }
+            }
+            // Simulate api `/v1/agent/estimate` 404 triggering fallback to grid `/v1/agents/estimate`.
+            ("POST", "/v1/agent/estimate") => (
+                404,
+                "application/json",
+                vec![],
+                b"{\"code\":\"NOT_FOUND\"}".to_vec(),
+            ),
+            ("POST", "/v1/keys") => {
+                let resp = json!({
+                    "key": {"id": "key_new_1", "name": "rotated", "purpose": "inference"},
+                    "secret": "fwk_live_new_rotated_secret_987654"
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("DELETE", "/v1/keys/key_old_1") => (204, "application/json", vec![], Vec::new()),
+            _ => {
+                let resp = json!({
+                    "ok": true,
+                    "method": call.method,
+                    "target": call.target,
+                    "auth": call.headers.get("authorization"),
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+        }
+    }))
+    .await;
+
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: base_url.clone(),
+        grid_base_url: base_url.clone(),
+        auth_url: base_url.clone(),
+        api_audience: Some("https://api.fwdi.ai".to_string()),
+        grid_audience: Some("https://bff.fwdi.ai".to_string()),
+        org_id: Some("org_test_1".to_string()),
+        skip_real_sleep: true,
+        auth: AuthMode::ClientCredentials {
+            client_id: "svc_test".to_string(),
+            client_secret: "fwsa_secret_0123456789".to_string(),
+            auth_url: base_url.clone(),
+            scopes: vec![],
+        },
+        ..Default::default()
+    })
+    .unwrap();
+
+    // 1. Service accounts (auth audience = auth_url)
+    let sa_list = client.list_service_accounts(None).await.unwrap();
+    assert_eq!(
+        sa_list["target"],
+        "/v1/organizations/org_test_1/service-accounts"
+    );
+    assert_eq!(sa_list["auth"], format!("Bearer jwt_{base_url}"));
+    client.get_service_account("svc_1", None).await.unwrap();
+    client
+        .create_service_account(
+            &CreateServiceAccountRequest {
+                name: "ci".to_string(),
+                owner_contact: "ops@example.com".to_string(),
+                scopes: vec!["deployments:read".to_string()],
+                description: None,
+                issue_initial_credential: true,
+                credential_name: Some("init".to_string()),
+                expires_in_days: 90,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    client
+        .update_service_account("svc_1", &UpdateServiceAccountRequest::default(), None)
+        .await
+        .unwrap();
+    let dis = client
+        .set_service_account_status("svc_1", false, None)
+        .await
+        .unwrap();
+    assert!(dis["target"].as_str().unwrap().ends_with("/svc_1/disable"));
+    let en = client
+        .set_service_account_status("svc_1", true, None)
+        .await
+        .unwrap();
+    assert!(en["target"].as_str().unwrap().ends_with("/svc_1/enable"));
+    client
+        .create_service_account_credential(
+            "svc_1",
+            &CreateServiceAccountCredentialRequest::default(),
+            None,
+        )
+        .await
+        .unwrap();
+    client
+        .revoke_service_account_credential("svc_1", "cred_1", None)
+        .await
+        .unwrap();
+    client.list_federation_rules("svc_1", None).await.unwrap();
+    client
+        .create_federation_rule(
+            "svc_1",
+            &CreateFederationRuleRequest {
+                name: "gh".to_string(),
+                provider: "github_actions".to_string(),
+                issuer: "https://token.actions.githubusercontent.com".to_string(),
+                audience: "https://auth.fwdi.ai".to_string(),
+                subject_match: json!({"repository": "fwdi-ai/fwdi-rs"}),
+                pinned_jwks_json: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    client
+        .delete_federation_rule("svc_1", "rule_1", None)
+        .await
+        .unwrap();
+    client.delete_service_account("svc_1", None).await.unwrap();
+
+    // 2. Files (grid audience)
+    let files = client.list_files(Some("batch")).await.unwrap();
+    assert_eq!(files["target"], "/v1/files?purpose=batch");
+    assert_eq!(files["auth"], "Bearer jwt_https://bff.fwdi.ai");
+    client.get_file("file_1").await.unwrap();
+    let up = client
+        .upload_file("input.jsonl", b"{\"a\":1}\n".to_vec(), "batch")
+        .await
+        .unwrap();
+    assert_eq!(up["target"], "/v1/files");
+    let dl = client.download_file("file_1").await.unwrap();
+    assert_eq!(dl, b"binary-file-payload");
+    client.delete_file("file_1").await.unwrap();
+
+    // 3. Batches (grid audience + X-Poll-After wait)
+    client.list_batches().await.unwrap();
+    client
+        .create_batch(&CreateBatchRequest::new("file_1"), None)
+        .await
+        .unwrap();
+    let (done_batch, polls) = client
+        .wait_for_batch("bat_1", &["completed", "failed"], 5)
+        .await
+        .unwrap();
+    assert_eq!(done_batch["status"], "completed");
+    assert_eq!(polls, 2);
+    client.cancel_batch("bat_1").await.unwrap();
+
+    // 4. Agents (api with 404 fallback to grid)
+    client.get_agent_catalog().await.unwrap();
+    let est = client
+        .estimate_agent_run(&EstimateAgentRunRequest {
+            goal: "triage".to_string(),
+            tools: vec![],
+            tier_policy: "flash-first".to_string(),
+            history_length: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(est["target"], "/v1/agents/estimate");
+    assert_eq!(est["auth"], "Bearer jwt_https://bff.fwdi.ai");
+    let del = client
+        .delegate_agent_run(
+            &DelegateAgentRunRequest {
+                goal: "triage".to_string(),
+                agent_id: "forward_triage".to_string(),
+                tools: vec![],
+                budget: None,
+                max_acu: Some(2.0),
+                grounding: "strict".to_string(),
+                latency_class: "standard".to_string(),
+                context: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(del["target"], "/v1/agent/delegate");
+    assert_eq!(del["auth"], "Bearer jwt_https://api.fwdi.ai");
+    client.list_agent_runs(Some(10)).await.unwrap();
+    client.get_agent_run("run_1").await.unwrap();
+    client.get_agent_receipt("run_1").await.unwrap();
+    client
+        .resume_agent_run("run_1", "approve", Some("lgtm"))
+        .await
+        .unwrap();
+    client.cancel_agent_run("run_1").await.unwrap();
+
+    // 5. Usage & Keys (grid audience)
+    client
+        .get_usage_summary(Some("2026-01-01"), Some("2026-01-31"))
+        .await
+        .unwrap();
+    client.get_usage_alerts().await.unwrap();
+    client.get_usage_quota().await.unwrap();
+    client
+        .check_usage_authorization(5.0, Some(10))
+        .await
+        .unwrap();
+    client.list_keys().await.unwrap();
+    let rot = client
+        .rotate_key(
+            "key_old_1",
+            &CreateKeyRequest {
+                name: "rotated".to_string(),
+                purpose: Some("inference".to_string()),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(rot.status, "rotated");
+    assert!(rot.old_key_revoked);
+    assert_eq!(rot.new_key_id, "key_new_1");
+    assert!(
+        client
+            .create_key(
+                &CreateKeyRequest {
+                    name: "bad".to_string(),
+                    purpose: Some("invalid_purpose".to_string()),
+                },
+                None
+            )
+            .await
+            .is_err()
+    );
+
+    // 6. Clusters (grid audience)
+    client.list_clusters().await.unwrap();
+    client.get_cluster("clu_1").await.unwrap();
+    let kc = client
+        .get_cluster_kubeconfig("clu_1", Some("bearer"))
+        .await
+        .unwrap();
+    assert_eq!(kc["target"], "/v1/clusters/clu_1/kubeconfig?authMode=token");
+    let ch = client.get_cluster_health("clu_1").await.unwrap();
+    assert!(ch["observability"].is_object());
+    assert!(ch["provisioningStatus"].is_object());
+    client.list_cluster_events("clu_1").await.unwrap();
+    let sla = client.get_cluster_sla("clu_1", Some("prod")).await.unwrap();
+    assert!(sla["snapshot"].is_object());
+    assert!(sla["reconciliation"].is_object());
+    let al = client
+        .get_cluster_audit_logs(
+            "clu_1",
+            &ClusterAuditLogsQuery {
+                verb: Some("create".to_string()),
+                limit: Some(25),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(al["target"].as_str().unwrap().contains("verb=create"));
+
+    // 7. Sandboxes, Training, Evals, Volumes, Compute, Templates, Apps, Audit, Health
+    client.list_sandboxes().await.unwrap();
+    client
+        .create_sandbox(&json!({"name": "sbx1"}), None)
+        .await
+        .unwrap();
+    client.get_sandbox("sbx_1").await.unwrap();
+    client.exec_sandbox("sbx_1", "ls -la", None).await.unwrap();
+    client
+        .snapshot_sandbox("sbx_1", Some("snap1"))
+        .await
+        .unwrap();
+    client
+        .fork_sandbox("sbx_1", &ForkSandboxRequest::default())
+        .await
+        .unwrap();
+    client.delete_sandbox("sbx_1").await.unwrap();
+
+    client.list_training_jobs().await.unwrap();
+    client.get_training_job("job_1").await.unwrap();
+    client
+        .submit_training_job(&json!({"model": "open/qwen3.8-flash"}), None)
+        .await
+        .unwrap();
+    let tp = client
+        .pause_training_job("job_1", Some("pause"))
+        .await
+        .unwrap();
+    assert_eq!(tp["target"], "/v1/training/jobs/job_1:pause");
+    let tr = client.resume_training_job("job_1").await.unwrap();
+    assert_eq!(tr["target"], "/v1/training/jobs/job_1:resume");
+    let tc = client.cancel_training_job("job_1").await.unwrap();
+    assert_eq!(tc["target"], "/v1/training/jobs/job_1:cancel");
+    client.list_training_checkpoints("job_1").await.unwrap();
+    client.list_datasets().await.unwrap();
+
+    client.list_evals().await.unwrap();
+    client
+        .run_eval(&json!({"environmentSlug": "math"}), None)
+        .await
+        .unwrap();
+    client.score_eval(&json!({"prompt": "1+1"})).await.unwrap();
+    client.get_eval_leaderboard(Some("math")).await.unwrap();
+
+    client.list_volumes().await.unwrap();
+    client
+        .create_volume(&json!({"name": "v1", "sizeGib": 50}))
+        .await
+        .unwrap();
+    client.delete_volume("vol_1").await.unwrap();
+
+    client.list_compute_skus().await.unwrap();
+    client.list_compute_instances().await.unwrap();
+    client
+        .launch_compute_instance(&json!({"skuId": "h200-8x"}), None)
+        .await
+        .unwrap();
+    client.terminate_compute_instance("alloc_1").await.unwrap();
+
+    client.list_templates().await.unwrap();
+    let td = client.dry_run_template("org/triage", None).await.unwrap();
+    assert_eq!(td["target"], "/v1/templates/org/triage:dry-run");
+
+    client.list_apps().await.unwrap();
+    client.get_app("support-bot").await.unwrap();
+    client.list_app_approvals("support-bot").await.unwrap();
+    client
+        .decide_app_approval("support-bot", "apr_1", "approve", Some("ok"))
+        .await
+        .unwrap();
+
+    let audit_text = client.export_audit("jsonl").await.unwrap();
+    assert!(audit_text.contains("audit_1"));
+    assert!(client.export_audit("xml").await.is_err());
+
+    let probe_report = client.probe_endpoints().await;
+    assert!(probe_report.all_reachable);
+    assert_eq!(probe_report.probes.len(), 3);
+
+    // Path traversal fail-closed guard:
+    assert!(client.get_file("../etc/passwd").await.is_err());
+    assert!(!calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn rotate_key_retains_old_key_when_verification_fails_and_probes_detect_unhealthy_hosts() {
+    let (base_url, calls) = spawn_router_server(Arc::new(|call| {
+        let path = call.target.split('?').next().unwrap_or(&call.target);
+        match (call.method.as_str(), path) {
+            ("POST", "/v1/keys") => {
+                let resp = json!({
+                    "id": "key_candidate",
+                    "secret": "fwk_live_candidate_secret_11223344"
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("GET", "/health") => (
+                401,
+                "application/json",
+                vec![],
+                b"{\"code\":\"AUTH_REQUIRED\",\"message\":\"invalid key\"}".to_vec(),
+            ),
+            ("GET", "/.well-known/openid-configuration") => (
+                200,
+                "application/json",
+                vec![],
+                b"{\"issuer\":\"https://auth.fwdi.ai\"}".to_vec(),
+            ),
+            ("GET", "/v1/agent/runs/run_fallback") | ("GET", "/v1/agents/runs/run_fallback") => (
+                404,
+                "application/json",
+                vec![],
+                b"{\"code\":\"NOT_FOUND\"}".to_vec(),
+            ),
+            ("GET", "/v1/agents/runs") => {
+                let resp = json!({"runs": [{"runId": "run_fallback", "status": "completed"}]});
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            _ => (
+                500,
+                "application/json",
+                vec![],
+                b"{\"code\":\"UNEXPECTED\"}".to_vec(),
+            ),
+        }
+    }))
+    .await;
+
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: base_url.clone(),
+        grid_base_url: base_url.clone(),
+        auth_url: base_url,
+        auth: AuthMode::ApiKey("fwk_live_existing_1234567890".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let rotated = client
+        .rotate_key(
+            "key_old_keep",
+            &CreateKeyRequest {
+                name: "candidate".to_string(),
+                purpose: Some("inference".to_string()),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(rotated.status, "verification_failed_old_key_retained");
+    assert!(!rotated.old_key_revoked);
+    assert!(rotated.verification_error.is_some());
+    assert!(
+        !calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.method == "DELETE" && c.target.contains("key_old_keep"))
+    );
+
+    let report = client.probe_endpoints().await;
+    assert!(!report.all_reachable);
+    assert!(report.probes[0].reachable); // auth openid-configuration returned 200
+    assert!(!report.probes[1].reachable); // grid /health returned 401
+    assert!(!report.probes[2].reachable); // api /health returned 401
+
+    let run = client.get_agent_run("run_fallback").await.unwrap();
+    assert_eq!(run["status"], "completed");
+}
