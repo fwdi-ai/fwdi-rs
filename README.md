@@ -16,7 +16,15 @@ Official Rust SDK and single-binary native CLI (`fwdi`) for Forward Intelligence
   - Multi-profile `fwdi context list|current|use`, live `fwdi doctor` (`--offline` supported), `0600` local profile storage, and automatic secret redaction.
   - Full subcommand coverage: `auth`, `context`, `doctor`, `service-accounts`, `deployments`, `models`, `inference`, `files`, `batch`, `agent`, `usage`, `keys`, `clusters`, `sandbox`, `train`, `eval`, `volumes`, `compute`, `templates`, `apps`, and `audit`.
 
-## Container Image
+## Install
+
+### Homebrew (macOS & Linux)
+
+```bash
+brew install fwdi-ai/tap/fwdi
+```
+
+### Container Image
 
 Multi-arch (`linux/amd64`, `linux/arm64`) distroless container images are published to GitHub Container Registry and signed with Sigstore Cosign keyless OIDC:
 

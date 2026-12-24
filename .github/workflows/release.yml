@@ -279,6 +279,47 @@ jobs:
               --generate-notes
           fi
 
+  update-homebrew-tap:
+    needs: [publish-release]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check Homebrew tap token availability
+        id: tap-auth
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -n "${HOMEBREW_TAP_TOKEN:-}" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "HOMEBREW_TAP_TOKEN not configured; skipping automated fwdi-ai/homebrew-tap update."
+          fi
+      - name: Update Formula/fwdi.rb in fwdi-ai/homebrew-tap
+        if: steps.tap-auth.outputs.enabled == 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/fwdi-ai/fwdi-rs/releases/download/${RELEASE_TAG}/SHA256SUMS" -o "$RUNNER_TEMP/SHA256SUMS"
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/fwdi-ai/homebrew-tap.git" "$RUNNER_TEMP/homebrew-tap"
+          cd "$RUNNER_TEMP/homebrew-tap"
+          python3 scripts/render_formula.py \
+            --version "${RELEASE_TAG}" \
+            --sha256sums "$RUNNER_TEMP/SHA256SUMS" \
+            --output Formula/fwdi.rb
+          ruby -c Formula/fwdi.rb
+          git config user.name "fwdi-release-bot"
+          git config user.email "engineering@forwardintelligence.ai"
+          if ! git diff --quiet Formula/fwdi.rb; then
+            git add Formula/fwdi.rb
+            git commit -m "chore(formula): bump fwdi to ${RELEASE_TAG}"
+            git push origin main
+          fi
+
   publish-container:
     needs: [qualify, build]
     if: github.event_name == 'push' && github.ref_type == 'tag'
