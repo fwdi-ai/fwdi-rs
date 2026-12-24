@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 pub const DEFAULT_AUTH_URL: &str = "https://auth.fwdi.ai";
 pub const OAUTH_TOKEN_EXCHANGE_GRANT: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
@@ -254,6 +254,7 @@ pub struct TokenManager {
     mode: AuthMode,
     http: Client,
     cache: Arc<RwLock<HashMap<String, CachedToken>>>,
+    inflight: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
 impl std::fmt::Debug for TokenManager {
@@ -277,7 +278,15 @@ impl TokenManager {
             mode,
             http,
             cache: Arc::new(RwLock::new(HashMap::new())),
+            inflight: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    async fn audience_lock(&self, aud: &str) -> Arc<Mutex<()>> {
+        let mut map = self.inflight.lock().await;
+        map.entry(aud.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
     }
 
     pub fn is_refreshable(&self) -> bool {
@@ -349,6 +358,11 @@ impl TokenManager {
                 if !force_refresh && let Some(hit) = self.read_cached(&aud).await {
                     return Ok(Some(hit));
                 }
+                let lock = self.audience_lock(&aud).await;
+                let _guard = lock.lock().await;
+                if !force_refresh && let Some(hit) = self.read_cached(&aud).await {
+                    return Ok(Some(hit));
+                }
                 let mut payload = serde_json::json!({
                     "grant_type": "client_credentials",
                     "client_id": client_id,
@@ -368,6 +382,11 @@ impl TokenManager {
                 scopes,
             } => {
                 let aud = audience.trim().trim_end_matches('/').to_string();
+                if !force_refresh && let Some(hit) = self.read_cached(&aud).await {
+                    return Ok(Some(hit));
+                }
+                let lock = self.audience_lock(&aud).await;
+                let _guard = lock.lock().await;
                 if !force_refresh && let Some(hit) = self.read_cached(&aud).await {
                     return Ok(Some(hit));
                 }

@@ -791,11 +791,17 @@ async fn rotate_key_retains_old_key_when_verification_fails_and_probes_detect_un
                     serde_json::to_vec(&resp).unwrap(),
                 )
             }
-            ("GET", "/health") => (
+            ("GET", "/v1/models") => (
                 401,
                 "application/json",
                 vec![],
                 b"{\"code\":\"AUTH_REQUIRED\",\"message\":\"invalid key\"}".to_vec(),
+            ),
+            ("GET", "/health") => (
+                503,
+                "application/json",
+                vec![],
+                b"{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"degraded\"}".to_vec(),
             ),
             ("GET", "/.well-known/openid-configuration") => (
                 200,
@@ -867,4 +873,89 @@ async fn rotate_key_retains_old_key_when_verification_fails_and_probes_detect_un
 
     let run = client.get_agent_run("run_fallback").await.unwrap();
     assert_eq!(run["status"], "completed");
+}
+
+#[tokio::test]
+async fn bodyless_post_requests_send_content_length_zero_and_single_flight_dedups_tokens() {
+    let token_calls = Arc::new(Mutex::new(0usize));
+    let token_calls_bg = token_calls.clone();
+
+    let (base_url, calls) = spawn_router_server(Arc::new(move |call| {
+        let path = call.target.split('?').next().unwrap_or(&call.target);
+        match (call.method.as_str(), path) {
+            ("POST", "/v1/oauth/token") => {
+                *token_calls_bg.lock().unwrap() += 1;
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                let resp = json!({
+                    "access_token": "jwt_single_flight",
+                    "token_type": "Bearer",
+                    "expires_in": 900
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("POST", p) => {
+                assert_eq!(
+                    call.headers.get("content-length").map(String::as_str),
+                    Some("0"),
+                    "bodyless POST to {p} must send Content-Length: 0 for GCP LB compatibility"
+                );
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&json!({"ok": true, "path": p})).unwrap(),
+                )
+            }
+            ("GET", "/v1/models") => (200, "application/json", vec![], b"{\"data\":[]}".to_vec()),
+            _ => (200, "application/json", vec![], b"{}".to_vec()),
+        }
+    }))
+    .await;
+
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: base_url.clone(),
+        grid_base_url: base_url.clone(),
+        auth_url: base_url.clone(),
+        org_id: Some("org_1".to_string()),
+        auth: AuthMode::ClientCredentials {
+            client_id: "svc_1".to_string(),
+            client_secret: "fwsa_test_secret_12345678".to_string(),
+            auth_url: base_url,
+            scopes: vec![],
+        },
+        ..Default::default()
+    })
+    .unwrap();
+
+    // Concurrent calls for the same audience should issue exactly 1 /v1/oauth/token exchange.
+    let (r1, r2, r3) = tokio::join!(
+        client.list_models(),
+        client.list_models(),
+        client.list_models(),
+    );
+    r1.unwrap();
+    r2.unwrap();
+    r3.unwrap();
+    assert_eq!(*token_calls.lock().unwrap(), 1);
+
+    // Every bodyless POST must send Content-Length: 0.
+    client
+        .set_service_account_status("svc_1", false, None)
+        .await
+        .unwrap();
+    client
+        .set_service_account_status("svc_1", true, None)
+        .await
+        .unwrap();
+    client.cancel_batch("bat_1").await.unwrap();
+    client.cancel_agent_run("run_1").await.unwrap();
+    client.resume_training_job("job_1").await.unwrap();
+    client.cancel_training_job("job_1").await.unwrap();
+    client.snapshot_sandbox("sbx_1", None).await.unwrap();
+    assert!(calls.lock().unwrap().len() >= 10);
 }

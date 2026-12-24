@@ -243,6 +243,8 @@ impl ForwardClient {
             }
             if let Some(json_body) = body {
                 req = req.json(json_body);
+            } else if matches!(method, Method::POST | Method::PUT | Method::PATCH) {
+                req = req.header("content-length", "0").body(Vec::<u8>::new());
             }
 
             let resp = req.send().await?;
@@ -306,6 +308,9 @@ impl ForwardClient {
                 .headers(base_headers.clone());
             if let Some(token) = self.tokens.get_bearer_token(audience, refreshed).await? {
                 req = req.bearer_auth(token);
+            }
+            if matches!(method, Method::POST | Method::PUT | Method::PATCH) {
+                req = req.header("content-length", "0").body(Vec::<u8>::new());
             }
 
             let resp = req.send().await?;
@@ -456,6 +461,8 @@ impl ForwardClient {
             }
             if let Some(json_body) = body {
                 req = req.json(json_body);
+            } else if matches!(method, Method::POST | Method::PUT | Method::PATCH) {
+                req = req.header("content-length", "0").body(Vec::<u8>::new());
             }
 
             let resp = req.send().await?;

@@ -21,6 +21,8 @@ pub struct ProfileEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<String>,
@@ -34,7 +36,11 @@ pub struct ProfileEntry {
     pub oidc_provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "grid_base_url"
+    )]
     pub grid_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_url: Option<String>,
@@ -68,8 +74,25 @@ pub fn config_path() -> PathBuf {
     PathBuf::from(home).join(".config/fwdi/config.json")
 }
 
+pub fn legacy_python_config_path() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".forward/config.json")
+}
+
 pub fn load_config() -> StoredConfig {
     let path = config_path();
+    if path.is_file() {
+        return load_config_from(&path);
+    }
+    let has_custom = std::env::var("FWDI_CONFIG_PATH")
+        .ok()
+        .is_some_and(|s| !s.trim().is_empty());
+    if !has_custom {
+        let legacy = legacy_python_config_path();
+        if legacy.is_file() {
+            return load_config_from(&legacy);
+        }
+    }
     load_config_from(&path)
 }
 
@@ -94,7 +117,7 @@ pub fn save_config_to(path: &Path, cfg: &StoredConfig) -> Result<(), ClientError
     write_private_file(path, json.as_bytes())
 }
 
-/// Write a file with owner-only (`0600`) permissions on Unix.
+/// Atomically write a file with owner-only (`0600`) permissions on Unix, eliminating TOCTOU permission windows.
 pub fn write_private_file(path: &Path, content: &[u8]) -> Result<(), ClientError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -102,17 +125,65 @@ pub fn write_private_file(path: &Path, content: &[u8]) -> Result<(), ClientError
         std::fs::create_dir_all(parent)
             .map_err(|e| ClientError::Config(format!("Failed creating directory: {e}")))?;
     }
-    std::fs::write(path, content)
-        .map_err(|e| ClientError::Config(format!("Failed writing {}: {e}", path.display())))?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| {
-            ClientError::Config(format!(
-                "Failed setting 0600 permissions on {}: {e}",
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("fwdi.tmp");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = parent.join(format!(
+            ".{file_name}.{}.{nanos}.{seq}.tmp",
+            std::process::id()
+        ));
+
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp_path)
+            .map_err(|e| {
+                ClientError::Config(format!(
+                    "Failed creating private temp file {}: {e}",
+                    tmp_path.display()
+                ))
+            })?;
+        if let Err(e) = file
+            .write_all(content)
+            .and_then(|()| file.set_permissions(std::fs::Permissions::from_mode(0o600)))
+            .and_then(|()| file.sync_all())
+        {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(ClientError::Config(format!(
+                "Failed writing {}: {e}",
                 path.display()
-            ))
+            )));
+        }
+        drop(file);
+        std::fs::rename(&tmp_path, path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp_path);
+            ClientError::Config(format!("Failed committing {}: {e}", path.display()))
         })?;
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, content)
+            .map_err(|e| ClientError::Config(format!("Failed writing {}: {e}", path.display())))?;
     }
     Ok(())
 }

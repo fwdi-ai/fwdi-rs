@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
     about = "Forward Intelligence native CLI (control plane, inference & identity)"
 )]
 pub struct Cli {
-    /// Output format: json, table, or yaml
+    /// Output format: json, jsonl, table, text, or yaml
     #[arg(
         long,
         short = 'o',
@@ -18,6 +18,10 @@ pub struct Cli {
         default_value_t = OutputFormat::Json
     )]
     pub output: OutputFormat,
+
+    /// Comma-separated top-level keys to include in formatted output
+    #[arg(long, global = true)]
+    pub fields: Option<String>,
 
     #[arg(long, global = true, env = "FWDI_PROFILE")]
     pub profile: Option<String>,
@@ -353,6 +357,7 @@ pub enum ModelsAction {
 
 #[derive(Debug, Subcommand)]
 pub enum InferenceAction {
+    #[command(alias = "test")]
     Chat {
         #[arg(long)]
         model: String,
@@ -453,6 +458,26 @@ pub enum AgentAction {
     Runs {
         #[command(subcommand)]
         action: AgentRunsAction,
+    },
+    /// Inspect one agent run (parity alias for `agent runs get`)
+    Status {
+        run_id: String,
+    },
+    /// Inspect an agent run receipt (parity alias for `agent runs receipt`)
+    Receipt {
+        run_id: String,
+    },
+    /// Resume an interrupted agent run (parity alias for `agent runs resume`)
+    Resume {
+        run_id: String,
+        #[arg(long)]
+        decision: String,
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// Cancel an active agent run (parity alias for `agent runs cancel`)
+    Cancel {
+        run_id: String,
     },
 }
 
