@@ -397,7 +397,7 @@ impl ForwardClient {
         Ok(serde_json::from_str(&raw)?)
     }
 
-    /// Safely rotate an API key: create replacement -> verify replacement against `/health` -> revoke old key.
+    /// Safely rotate an API key: create replacement -> verify replacement against authenticated `GET /v1/models` -> revoke old key.
     pub async fn rotate_key(
         &self,
         old_key_id: &str,
@@ -452,7 +452,7 @@ impl ForwardClient {
             skip_real_sleep: self.skip_real_sleep,
         })?;
 
-        match probe_client.health().await {
+        match probe_client.list_models().await {
             Ok(verification) => {
                 let revoke_receipt = self.revoke_key(old_key_id).await?;
                 Ok(RotateKeyResult {

@@ -4,16 +4,116 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
     Json,
+    Jsonl,
     Table,
+    Text,
     Yaml,
+}
+
+/// Filter top-level keys of an object (or objects inside primary collection arrays) when `--fields` is supplied.
+pub fn project_fields(value: &Value, fields: Option<&str>) -> Value {
+    let Some(raw) = fields.map(str::trim).filter(|s| !s.is_empty()) else {
+        return value.clone();
+    };
+    let wanted: Vec<&str> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return value.clone();
+    }
+    let filter_obj = |map: &serde_json::Map<String, Value>| -> Value {
+        let mut out = serde_json::Map::new();
+        for key in &wanted {
+            if let Some(v) = map.get(*key) {
+                out.insert((*key).to_string(), v.clone());
+            }
+        }
+        Value::Object(out)
+    };
+    match value {
+        Value::Object(map) => {
+            if wanted.iter().any(|k| map.contains_key(*k)) {
+                return filter_obj(map);
+            }
+            for key in PREFERRED_ARRAY_KEYS {
+                if let Some(Value::Array(items)) = map.get(*key)
+                    && items.iter().all(Value::is_object)
+                {
+                    let projected: Vec<Value> = items
+                        .iter()
+                        .filter_map(Value::as_object)
+                        .map(filter_obj)
+                        .collect();
+                    let mut wrapper = serde_json::Map::new();
+                    wrapper.insert((*key).to_string(), Value::Array(projected));
+                    return Value::Object(wrapper);
+                }
+            }
+            filter_obj(map)
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| match item {
+                    Value::Object(map) => filter_obj(map),
+                    other => other.clone(),
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 /// Format a JSON value according to the selected CLI `--output` format.
 pub fn format_value(value: &Value, format: OutputFormat) -> String {
     match format {
         OutputFormat::Json => serde_json::to_string_pretty(value).unwrap_or_default(),
+        OutputFormat::Jsonl => format_jsonl(value),
         OutputFormat::Table => format_table(value),
+        OutputFormat::Text => format_text(value),
         OutputFormat::Yaml => format_yaml(value),
+    }
+}
+
+fn format_jsonl(value: &Value) -> String {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .map(|item| serde_json::to_string(item).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(map) => {
+            for key in PREFERRED_ARRAY_KEYS {
+                if let Some(Value::Array(items)) = map.get(*key) {
+                    return items
+                        .iter()
+                        .map(|item| serde_json::to_string(item).unwrap_or_default())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                }
+            }
+            serde_json::to_string(value).unwrap_or_default()
+        }
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+fn format_text(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(k, v)| format!("{k}: {}", stringify_cell(v)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Array(items) => items
+            .iter()
+            .map(stringify_cell)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        other => stringify_cell(other),
     }
 }
 
