@@ -2,6 +2,7 @@ mod browser_auth;
 mod commands;
 mod config;
 mod output;
+mod schema;
 
 use browser_auth::run_browser_pkce_login;
 use clap::Parser;
@@ -192,6 +193,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             "version": env!("CARGO_PKG_VERSION"),
             "runtime": "rust",
         }),
+        Commands::ExportCliSchema => schema::export_cli_schema(),
         Commands::Doctor { offline } => {
             let client = build_client(&cli, &stored)?;
             let cfg_file = config_path();
