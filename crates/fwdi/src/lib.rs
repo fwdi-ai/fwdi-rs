@@ -1,4 +1,4 @@
-//! Typed access to the Forward Intelligence model catalog.
+//! Typed access to the Forward Intelligence SDK and model catalog.
 //!
 //! ```no_run
 //! use fwdi::{ForwardClient, ClientError, list_models};
@@ -9,7 +9,20 @@
 //! }
 //! ```
 
-pub use fwdi_client::{AuthMode, ClientError, ForwardClient, ForwardClientConfig, OidcProvider};
+pub use fwdi_client::{
+    AuthMode, ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream,
+    ChatDeltaMessage, CliExitCode, ClientError, ClusterAuditLogsQuery, CreateBatchRequest,
+    CreateDeploymentRequest, CreateFederationRuleRequest, CreateKeyRequest,
+    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DEFAULT_API_BASE_URL,
+    DEFAULT_AUTH_URL, DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH, DelegateAgentRunRequest,
+    DeploymentListResponse, DeploymentRecord, DynamicClientRegistrationResponse,
+    EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ForkSandboxRequest,
+    ForwardApiError, ForwardClient, ForwardClientConfig, OAuthTokenResponse, OidcProvider,
+    PkcePair, RequestOptions, RotateKeyResult, SseEvent, SseParser, UpdateDeploymentRequest,
+    UpdateServiceAccountRequest, build_localhost_redirect_uri, build_oauth_authorize_url,
+    compute_pkce_s256_challenge, exchange_oauth_authorization_code, generate_oauth_state,
+    generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client,
+};
 use serde::Deserialize;
 
 /// A model visible to the authenticated principal.
