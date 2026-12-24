@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "fwdi"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fwdi-client",
  "serde",
@@ -321,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "fwdi-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "fwdi-client",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "fwdi-client"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",

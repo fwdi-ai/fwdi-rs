@@ -24,7 +24,7 @@ fn binary_supports_output_formats_context_switching_and_doctor_offline() {
         .unwrap();
     assert!(v_json.status.success());
     let parsed: serde_json::Value = serde_json::from_slice(&v_json.stdout).unwrap();
-    assert_eq!(parsed["version"], "0.2.0");
+    assert_eq!(parsed["version"], env!("CARGO_PKG_VERSION"));
 
     let v_yaml = Command::new(fwdi_bin())
         .env("FWDI_CONFIG_PATH", &cfg_path)
@@ -43,7 +43,7 @@ fn binary_supports_output_formats_context_switching_and_doctor_offline() {
     assert!(v_table.status.success());
     let table_text = String::from_utf8(v_table.stdout).unwrap();
     assert!(table_text.contains("KEY"));
-    assert!(table_text.contains("0.2.0"));
+    assert!(table_text.contains(env!("CARGO_PKG_VERSION")));
 
     // 2. auth login on two profiles + context list/current/use
     let login_default = Command::new(fwdi_bin())
