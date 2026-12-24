@@ -2,11 +2,28 @@
 
 pub mod auth;
 pub mod error;
+pub mod resources;
+pub mod streaming;
 
-pub use auth::{AuthMode, DEFAULT_AUTH_URL, DEFAULT_K8S_SA_TOKEN_PATH, OidcProvider, TokenManager};
+pub use auth::{
+    AuthMode, DEFAULT_AUTH_URL, DEFAULT_K8S_SA_TOKEN_PATH, DynamicClientRegistrationResponse,
+    OAuthTokenResponse, OidcProvider, PkcePair, TokenManager, build_localhost_redirect_uri,
+    build_oauth_authorize_url, compute_pkce_s256_challenge, exchange_oauth_authorization_code,
+    generate_oauth_state, generate_pkce_s256, register_oauth_client,
+};
 pub use error::{
     CliExitCode, ClientError, CreateDeploymentRequest, DeploymentListResponse, DeploymentRecord,
     ForwardApiError, UpdateDeploymentRequest, mask_secret, redact_secrets,
+};
+pub use resources::{
+    ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest, CreateKeyRequest,
+    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DelegateAgentRunRequest,
+    EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ForkSandboxRequest,
+    RotateKeyResult, UpdateServiceAccountRequest,
+};
+pub use streaming::{
+    ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream, ChatDeltaMessage,
+    SseEvent, SseParser,
 };
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -65,17 +82,17 @@ impl Default for ForwardClientConfig {
 
 #[derive(Clone)]
 pub struct ForwardClient {
-    http: Client,
+    pub(crate) http: Client,
     tokens: TokenManager,
-    api_base_url: String,
-    grid_base_url: String,
-    auth_url: String,
-    api_audience: String,
-    grid_audience: String,
-    org_id: Option<String>,
+    pub(crate) api_base_url: String,
+    pub(crate) grid_base_url: String,
+    pub(crate) auth_url: String,
+    pub(crate) api_audience: String,
+    pub(crate) grid_audience: String,
+    pub(crate) org_id: Option<String>,
     max_attempts: usize,
     sleep_hook: Option<SleepHook>,
-    skip_real_sleep: bool,
+    pub(crate) skip_real_sleep: bool,
 }
 
 impl ForwardClient {
@@ -117,7 +134,15 @@ impl ForwardClient {
         &self.auth_url
     }
 
-    async fn sleep_duration(&self, dur: Duration) {
+    pub fn org_id(&self) -> Option<&str> {
+        self.org_id.as_deref()
+    }
+
+    pub fn http_client(&self) -> &Client {
+        &self.http
+    }
+
+    pub(crate) async fn sleep_duration(&self, dur: Duration) {
         if let Some(hook) = &self.sleep_hook {
             hook(dur);
         }
@@ -126,23 +151,11 @@ impl ForwardClient {
         }
     }
 
-    /// Execute an HTTP request against a specific host/audience with canonical Phase B
-    /// retry (`Retry-After`), `Idempotency-Key` preservation, and `ForwardApiError` parsing.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn execute_json<T: DeserializeOwned>(
-        &self,
+    fn build_url(
         base_url: &str,
-        audience: &str,
-        method: Method,
         path: &str,
         query: &[(String, String)],
-        body: Option<&serde_json::Value>,
-        opts: &RequestOptions,
-    ) -> Result<(T, HeaderMap), ClientError> {
-        let can_retry = matches!(
-            method,
-            Method::GET | Method::HEAD | Method::PUT | Method::DELETE
-        ) || opts.idempotent;
+    ) -> Result<url::Url, ClientError> {
         let clean_path = if path.starts_with('/') {
             path.to_string()
         } else {
@@ -156,18 +169,21 @@ impl ForwardClient {
                 pairs.append_pair(k, v);
             }
         }
+        Ok(url)
+    }
 
+    fn build_base_headers(&self, accept: &'static str, opts: &RequestOptions) -> HeaderMap {
         let mut base_headers = HeaderMap::new();
-        base_headers.insert("accept", HeaderValue::from_static("application/json"));
-        if let Some(org) = &self.org_id {
-            if let Ok(val) = HeaderValue::from_str(org) {
-                base_headers.insert("x-organization-id", val);
-            }
+        base_headers.insert("accept", HeaderValue::from_static(accept));
+        if let Some(org) = &self.org_id
+            && let Ok(val) = HeaderValue::from_str(org)
+        {
+            base_headers.insert("x-organization-id", val);
         }
-        if let Some(if_match) = &opts.if_match {
-            if let Ok(val) = HeaderValue::from_str(if_match) {
-                base_headers.insert("if-match", val);
-            }
+        if let Some(if_match) = &opts.if_match
+            && let Ok(val) = HeaderValue::from_str(if_match)
+        {
+            base_headers.insert("if-match", val);
         }
         for (k, v) in &opts.headers {
             if let (Ok(hn), Ok(hv)) = (
@@ -185,11 +201,33 @@ impl ForwardClient {
             if let Ok(val) = HeaderValue::from_str(&key) {
                 base_headers.insert("idempotency-key", val);
             }
-        } else if let Some(key) = &opts.idempotency_key {
-            if let Ok(val) = HeaderValue::from_str(key) {
-                base_headers.insert("idempotency-key", val);
-            }
+        } else if let Some(key) = &opts.idempotency_key
+            && let Ok(val) = HeaderValue::from_str(key)
+        {
+            base_headers.insert("idempotency-key", val);
         }
+        base_headers
+    }
+
+    /// Execute an HTTP request against a specific host/audience returning raw response text,
+    /// obeying canonical retry (`Retry-After`), `Idempotency-Key` preservation, and `ForwardApiError`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_text(
+        &self,
+        base_url: &str,
+        audience: &str,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&serde_json::Value>,
+        opts: &RequestOptions,
+    ) -> Result<(String, HeaderMap), ClientError> {
+        let can_retry = matches!(
+            method,
+            Method::GET | Method::HEAD | Method::PUT | Method::DELETE
+        ) || opts.idempotent;
+        let url = Self::build_url(base_url, path, query)?;
+        let base_headers = self.build_base_headers("application/json", opts);
 
         let mut refreshed = false;
         let mut attempt = 0usize;
@@ -213,8 +251,7 @@ impl ForwardClient {
             let raw_body = resp.text().await?;
 
             if status.is_success() {
-                let parsed: T = serde_json::from_str(&raw_body)?;
-                return Ok((parsed, resp_headers));
+                return Ok((raw_body, resp_headers));
             }
 
             if status.as_u16() == 401
@@ -241,6 +278,208 @@ impl ForwardClient {
         }
     }
 
+    /// Execute an HTTP request against a specific host/audience returning raw response bytes.
+    pub async fn execute_bytes(
+        &self,
+        base_url: &str,
+        audience: &str,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        opts: &RequestOptions,
+    ) -> Result<(Vec<u8>, HeaderMap), ClientError> {
+        let can_retry = matches!(
+            method,
+            Method::GET | Method::HEAD | Method::PUT | Method::DELETE
+        ) || opts.idempotent;
+        let url = Self::build_url(base_url, path, query)?;
+        let base_headers = self.build_base_headers("*/*", opts);
+
+        let mut refreshed = false;
+        let mut attempt = 0usize;
+
+        loop {
+            attempt += 1;
+            let mut req = self
+                .http
+                .request(method.clone(), url.clone())
+                .headers(base_headers.clone());
+            if let Some(token) = self.tokens.get_bearer_token(audience, refreshed).await? {
+                req = req.bearer_auth(token);
+            }
+
+            let resp = req.send().await?;
+            let status = resp.status();
+            let resp_headers = resp.headers().clone();
+
+            if status.is_success() {
+                let bytes = resp.bytes().await?.to_vec();
+                return Ok((bytes, resp_headers));
+            }
+
+            let raw_body = resp.text().await?;
+            if status.as_u16() == 401
+                && self.tokens.is_refreshable()
+                && !refreshed
+                && attempt < self.max_attempts
+            {
+                refreshed = true;
+                continue;
+            }
+
+            let err = ForwardApiError::from_http(status.as_u16(), &resp_headers, &raw_body);
+            let is_transient = matches!(status.as_u16(), 429 | 502 | 503 | 504);
+            if can_retry && err.retryable && is_transient && attempt < self.max_attempts {
+                let delay = match err.retry_after_seconds {
+                    Some(sec) => Duration::from_secs_f64(sec.max(0.0)),
+                    None => Duration::from_millis((500u64 << (attempt - 1)).min(10_000)),
+                };
+                self.sleep_duration(delay).await;
+                continue;
+            }
+
+            return Err(err.into());
+        }
+    }
+
+    /// Execute an HTTP request against a specific host/audience with canonical
+    /// retry (`Retry-After`), `Idempotency-Key` preservation, and `ForwardApiError` parsing.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_json<T: DeserializeOwned>(
+        &self,
+        base_url: &str,
+        audience: &str,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&serde_json::Value>,
+        opts: &RequestOptions,
+    ) -> Result<(T, HeaderMap), ClientError> {
+        let (raw_body, resp_headers) = self
+            .execute_text(base_url, audience, method, path, query, body, opts)
+            .await?;
+        let parsed: T = serde_json::from_str(&raw_body)?;
+        Ok((parsed, resp_headers))
+    }
+
+    /// Execute a multipart/form-data file upload against the control plane (`bff.fwdi.ai`).
+    pub(crate) async fn grid_multipart_upload<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        filename: &str,
+        content: Vec<u8>,
+        fields: &[(&str, &str)],
+        opts: &RequestOptions,
+    ) -> Result<(T, HeaderMap), ClientError> {
+        let url = Self::build_url(&self.grid_base_url, path, &[])?;
+        let base_headers = self.build_base_headers("application/json", opts);
+        let mut refreshed = false;
+        let mut attempt = 0usize;
+
+        loop {
+            attempt += 1;
+            let file_part =
+                reqwest::multipart::Part::bytes(content.clone()).file_name(filename.to_string());
+            let mut form = reqwest::multipart::Form::new().part("file", file_part);
+            for (k, v) in fields {
+                form = form.text((*k).to_string(), (*v).to_string());
+            }
+
+            let mut req = self
+                .http
+                .post(url.clone())
+                .headers(base_headers.clone())
+                .multipart(form);
+            if let Some(token) = self
+                .tokens
+                .get_bearer_token(&self.grid_audience, refreshed)
+                .await?
+            {
+                req = req.bearer_auth(token);
+            }
+
+            let resp = req.send().await?;
+            let status = resp.status();
+            let resp_headers = resp.headers().clone();
+            let raw_body = resp.text().await?;
+
+            if status.is_success() {
+                let parsed: T = serde_json::from_str(&raw_body)?;
+                return Ok((parsed, resp_headers));
+            }
+
+            if status.as_u16() == 401
+                && self.tokens.is_refreshable()
+                && !refreshed
+                && attempt < self.max_attempts
+            {
+                refreshed = true;
+                continue;
+            }
+
+            let err = ForwardApiError::from_http(status.as_u16(), &resp_headers, &raw_body);
+            let is_transient = matches!(status.as_u16(), 429 | 502 | 503 | 504);
+            if opts.idempotent && err.retryable && is_transient && attempt < self.max_attempts {
+                let delay = match err.retry_after_seconds {
+                    Some(sec) => Duration::from_secs_f64(sec.max(0.0)),
+                    None => Duration::from_millis((500u64 << (attempt - 1)).min(10_000)),
+                };
+                self.sleep_duration(delay).await;
+                continue;
+            }
+            return Err(err.into());
+        }
+    }
+
+    async fn execute_stream(
+        &self,
+        base_url: &str,
+        audience: &str,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        opts: &RequestOptions,
+    ) -> Result<reqwest::Response, ClientError> {
+        let url = Self::build_url(base_url, path, &[])?;
+        let base_headers = self.build_base_headers("text/event-stream", opts);
+        let mut refreshed = false;
+        let mut attempt = 0usize;
+
+        loop {
+            attempt += 1;
+            let mut req = self
+                .http
+                .request(method.clone(), url.clone())
+                .headers(base_headers.clone());
+            if let Some(token) = self.tokens.get_bearer_token(audience, refreshed).await? {
+                req = req.bearer_auth(token);
+            }
+            if let Some(json_body) = body {
+                req = req.json(json_body);
+            }
+
+            let resp = req.send().await?;
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(resp);
+            }
+
+            let resp_headers = resp.headers().clone();
+            let raw_body = resp.text().await?;
+            if status.as_u16() == 401
+                && self.tokens.is_refreshable()
+                && !refreshed
+                && attempt < self.max_attempts
+            {
+                refreshed = true;
+                continue;
+            }
+            return Err(
+                ForwardApiError::from_http(status.as_u16(), &resp_headers, &raw_body).into(),
+            );
+        }
+    }
+
     pub async fn grid_request<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -256,6 +495,44 @@ impl ForwardClient {
             path,
             query,
             body,
+            opts,
+        )
+        .await
+    }
+
+    pub async fn grid_request_text(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&serde_json::Value>,
+        opts: &RequestOptions,
+    ) -> Result<(String, HeaderMap), ClientError> {
+        self.execute_text(
+            &self.grid_base_url,
+            &self.grid_audience,
+            method,
+            path,
+            query,
+            body,
+            opts,
+        )
+        .await
+    }
+
+    pub async fn grid_request_bytes(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        opts: &RequestOptions,
+    ) -> Result<(Vec<u8>, HeaderMap), ClientError> {
+        self.execute_bytes(
+            &self.grid_base_url,
+            &self.grid_audience,
+            method,
+            path,
+            query,
             opts,
         )
         .await
@@ -501,6 +778,26 @@ impl ForwardClient {
         Ok(data)
     }
 
+    pub async fn list_models_with_hosting(
+        &self,
+        hosting_provider: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        if let Some(provider) = hosting_provider.map(str::trim).filter(|s| !s.is_empty()) {
+            let query = vec![("hostingProvider".to_string(), provider.to_string())];
+            let (data, _) = self
+                .grid_request(
+                    Method::GET,
+                    "/v1/models",
+                    &query,
+                    None,
+                    &RequestOptions::default(),
+                )
+                .await?;
+            return Ok(data);
+        }
+        self.list_models().await
+    }
+
     pub async fn chat_completions(
         &self,
         body: &serde_json::Value,
@@ -515,5 +812,34 @@ impl ForwardClient {
             )
             .await?;
         Ok(data)
+    }
+
+    /// Stream chat completion chunks via SSE (`POST /v1/chat/completions` with `"stream": true`).
+    pub async fn chat_completions_stream(
+        &self,
+        body: &serde_json::Value,
+    ) -> Result<ChatCompletionStream, ClientError> {
+        let mut payload = body.clone();
+        match payload.as_object_mut() {
+            Some(map) => {
+                map.insert("stream".to_string(), serde_json::Value::Bool(true));
+            }
+            None => {
+                return Err(ClientError::Config(
+                    "chat_completions_stream request body must be a JSON object".to_string(),
+                ));
+            }
+        }
+        let response = self
+            .execute_stream(
+                &self.api_base_url,
+                &self.api_audience,
+                Method::POST,
+                "/v1/chat/completions",
+                Some(&payload),
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(ChatCompletionStream::new(response))
     }
 }
