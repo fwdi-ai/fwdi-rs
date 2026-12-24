@@ -9,6 +9,6 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-fwdi-client = { version = "0.2.1", path = "../fwdi-client" }
+fwdi-client = { version = "0.2.2", path = "../fwdi-client" }
 serde.workspace = true
 serde_json.workspace = true
