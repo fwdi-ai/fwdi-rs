@@ -152,6 +152,9 @@ pub enum Commands {
         #[command(subcommand)]
         action: AuditAction,
     },
+    /// Emit machine-readable clap CLI schema JSON for documentation generation
+    #[command(hide = true, name = "_cli-schema")]
+    ExportCliSchema,
 }
 
 #[derive(Debug, Subcommand)]

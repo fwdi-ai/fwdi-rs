@@ -12,7 +12,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/fwdi-ai/fwdi-rs"
-homepage = "https://www.forwardintelligence.ai/docs"
+homepage = "https://docs.fwdi.ai"
 
 [workspace.dependencies]
 base64 = "0.22"
