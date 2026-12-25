@@ -2197,7 +2197,7 @@ mod tests {
         let jsonl = format_value(&projected, OutputFormat::Jsonl);
         assert_eq!(jsonl.lines().count(), 2);
         let text = format_value(
-            &serde_json::json!({"status": "ok", "version": "0.2.2"}),
+            &serde_json::json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")}),
             OutputFormat::Text,
         );
         assert!(text.contains("status: ok"));

@@ -14,7 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
-fwdi-client = { version = "0.2.2", path = "../fwdi-client" }
+fwdi-client = { version = "0.2.3", path = "../fwdi-client" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
