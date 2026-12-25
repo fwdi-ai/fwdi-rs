@@ -690,6 +690,94 @@ async fn all_resource_domains_route_with_strict_audience_separation() {
         .unwrap();
     assert!(al["target"].as_str().unwrap().contains("verb=create"));
 
+    // 6b. FCLI-41d & ownerOrgId disambiguation + exit code 20
+    let shared = client.list_shared_clusters(true).await.unwrap();
+    assert_eq!(shared["target"], "/v1/clusters/shared?assignedToMe=true");
+    let conn = client
+        .get_cluster_connection_info("clu_1", Some("org_owner_1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        conn["target"],
+        "/v1/clusters/clu_1/connection-info?ownerOrgId=org_owner_1"
+    );
+    let auth_cat = client.get_cluster_action_authority().await.unwrap();
+    assert_eq!(auth_cat["target"], "/v1/clusters/action-authority");
+    let acting = client.with_acting_for(Some("org_owner_1"), Some("careq_1"));
+    acting.get_cluster("clu_1").await.unwrap();
+    {
+        let recorded = calls.lock().unwrap();
+        let last = recorded.last().unwrap();
+        assert_eq!(
+            last.headers.get("x-fwdi-act-for-org").map(String::as_str),
+            Some("org_owner_1")
+        );
+        assert_eq!(
+            last.headers
+                .get("x-fwdi-action-request-id")
+                .map(String::as_str),
+            Some("careq_1")
+        );
+    }
+    let req_create = acting
+        .create_cluster_action_request(
+            "clu_1",
+            &json!({
+                "ownerOrgId": "org_owner_1",
+                "action": "reboot",
+                "summary": "Reboot node",
+                "reason": "Clear stuck NVLink",
+                "machineIds": ["node-gpu-01"],
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(req_create["target"], "/v1/clusters/clu_1/action-requests");
+    acting
+        .list_cluster_action_requests("clu_1", Some("PENDING"))
+        .await
+        .unwrap();
+    acting
+        .get_cluster_action_request("clu_1", "careq_1")
+        .await
+        .unwrap();
+    acting
+        .decide_cluster_action_request("clu_1", "careq_1", "approve", Some("OK"))
+        .await
+        .unwrap();
+    acting
+        .create_cluster_maintenance_window(
+            "clu_1",
+            &json!({
+                "approvedOrgId": "org_res",
+                "allowedActions": ["upgrade"],
+                "startsAt": "2026-12-25T00:00:00Z",
+                "endsAt": "2026-12-25T04:00:00Z",
+            }),
+        )
+        .await
+        .unwrap();
+    acting
+        .list_cluster_maintenance_windows("clu_1", false)
+        .await
+        .unwrap();
+    acting
+        .revoke_cluster_maintenance_window("clu_1", "cmwin_1")
+        .await
+        .unwrap();
+
+    // 409 OWNER_AGREEMENT_REQUIRED maps to CliExitCode::AwaitingOwnerAgreement (20)
+    let api_err = fwdi_client::ForwardApiError::from_http(
+        409,
+        &reqwest::header::HeaderMap::new(),
+        r#"{"code":"CONFLICT","detail":{"code":"OWNER_AGREEMENT_REQUIRED","message":"Owner agreement required"}}"#,
+    );
+    assert_eq!(
+        api_err.cli_exit_code(),
+        fwdi_client::CliExitCode::AwaitingOwnerAgreement
+    );
+    assert_eq!(api_err.cli_exit_code().as_i32(), 20);
+
     // 7. Sandboxes, Training, Evals, Volumes, Compute, Templates, Apps, Audit, Health
     client.list_sandboxes().await.unwrap();
     client

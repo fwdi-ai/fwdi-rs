@@ -15,6 +15,7 @@ pub enum CliExitCode {
     RateLimited = 7,
     Transient = 8,
     Timeout = 9,
+    AwaitingOwnerAgreement = 20,
 }
 
 impl CliExitCode {
@@ -109,7 +110,16 @@ impl ForwardApiError {
             401 => CliExitCode::Auth,
             403 => CliExitCode::Entitlement,
             404 => CliExitCode::NotFound,
-            409 | 412 => CliExitCode::Conflict,
+            409 | 412 => {
+                if matches!(
+                    self.code.as_str(),
+                    "OWNER_AGREEMENT_REQUIRED" | "ACTION_AGREEMENT_NOT_APPROVED"
+                ) {
+                    CliExitCode::AwaitingOwnerAgreement
+                } else {
+                    CliExitCode::Conflict
+                }
+            }
             429 => CliExitCode::RateLimited,
             500..=599 => CliExitCode::Transient,
             400 | 422 => CliExitCode::Usage,
@@ -164,14 +174,25 @@ impl ForwardApiError {
                 .filter(|s| !s.is_empty())
             {
                 message = d.to_string();
-            } else if let Some(serde_json::Value::Object(nested)) = map.get("detail") {
-                if code.is_empty() {
-                    if let Some(nc) = nested.get("code").and_then(|v| v.as_str()) {
-                        code = nc.trim().to_string();
-                    }
+            }
+            if let Some(serde_json::Value::Object(nested)) = map.get("detail") {
+                if let Some(nc) = nested
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    && (code.is_empty() || code == "CONFLICT")
+                {
+                    code = nc.to_string();
                 }
-                if let Some(nm) = nested.get("message").and_then(|v| v.as_str()) {
-                    message = nm.trim().to_string();
+                if message.is_empty()
+                    && let Some(nm) = nested
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                {
+                    message = nm.to_string();
                 }
             }
             if let Some(rid) = map

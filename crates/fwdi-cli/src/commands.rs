@@ -111,8 +111,14 @@ pub enum Commands {
         #[command(subcommand)]
         action: KeysAction,
     },
-    /// Manage Dedicated AI Clusters, kubeconfig, health, events, SLA, and audit logs
+    /// Manage Dedicated AI Clusters, kubeconfig, health, events, SLA, audit logs, and cross-org operations
     Clusters {
+        /// Owner organization ID when operating a client's cluster as an approved company (X-Fwdi-Act-For-Org)
+        #[arg(long = "for", alias = "owner-org-id", global = true)]
+        act_for_org: Option<String>,
+        /// Approved single-use owner agreement request ID for disruptive maintain actions
+        #[arg(long = "action-request-id", global = true)]
+        action_request_id: Option<String>,
         #[command(subcommand)]
         action: ClustersAction,
     },
@@ -590,6 +596,99 @@ pub enum ClustersAction {
         until: Option<String>,
         #[arg(long, default_value_t = 50)]
         limit: u32,
+    },
+    /// List clusters shared with your organization ('Shared with us')
+    Shared {
+        #[arg(long, default_value_t = false)]
+        assigned_to_me: bool,
+    },
+    /// Fetch secret-free OIDC connection details for a cluster
+    ConnectionInfo {
+        cluster_id: String,
+    },
+    /// Fetch the canonical FCLI-41a cluster action authority catalog
+    ActionAuthority,
+    /// Manage single-use owner agreements for disruptive cluster actions (FCLI-41c)
+    Requests {
+        #[command(subcommand)]
+        action: ClusterRequestsAction,
+    },
+    /// Manage pre-agreed cluster maintenance windows (FCLI-41c)
+    MaintenanceWindows {
+        #[command(subcommand)]
+        action: ClusterMaintenanceWindowsAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterRequestsAction {
+    List {
+        cluster_id: String,
+        #[arg(long)]
+        status: Option<String>,
+    },
+    Get {
+        cluster_id: String,
+        request_id: String,
+    },
+    Create {
+        cluster_id: String,
+        #[arg(long = "action")]
+        disruptive_action: String,
+        #[arg(long)]
+        summary: String,
+        #[arg(long)]
+        reason: String,
+        #[arg(long = "machine-id")]
+        machine_ids: Vec<String>,
+        #[arg(long, default_value = "")]
+        operation_id: String,
+        #[arg(long)]
+        window_start: Option<String>,
+        #[arg(long)]
+        window_end: Option<String>,
+        #[arg(long)]
+        expires_at: Option<String>,
+    },
+    Approve {
+        cluster_id: String,
+        request_id: String,
+        #[arg(long)]
+        note: Option<String>,
+    },
+    Refuse {
+        cluster_id: String,
+        request_id: String,
+        #[arg(long)]
+        note: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterMaintenanceWindowsAction {
+    List {
+        cluster_id: String,
+        #[arg(long, default_value_t = false)]
+        include_inactive: bool,
+    },
+    Create {
+        cluster_id: String,
+        #[arg(long = "org-id")]
+        approved_org_id: String,
+        #[arg(long = "action", required = true)]
+        allowed_actions: Vec<String>,
+        #[arg(long = "machine-id")]
+        allowed_machine_ids: Vec<String>,
+        #[arg(long)]
+        starts_at: String,
+        #[arg(long)]
+        ends_at: String,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    Revoke {
+        cluster_id: String,
+        window_id: String,
     },
 }
 

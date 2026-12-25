@@ -55,6 +55,8 @@ pub struct ForwardClientConfig {
     pub api_audience: Option<String>,
     pub grid_audience: Option<String>,
     pub org_id: Option<String>,
+    pub act_for_org: Option<String>,
+    pub action_request_id: Option<String>,
     pub auth: AuthMode,
     pub max_attempts: usize,
     pub timeout: Duration,
@@ -71,6 +73,8 @@ impl Default for ForwardClientConfig {
             api_audience: None,
             grid_audience: None,
             org_id: None,
+            act_for_org: None,
+            action_request_id: None,
             auth: AuthMode::None,
             max_attempts: 3,
             timeout: Duration::from_secs(60),
@@ -90,6 +94,8 @@ pub struct ForwardClient {
     pub(crate) api_audience: String,
     pub(crate) grid_audience: String,
     pub(crate) org_id: Option<String>,
+    pub(crate) act_for_org: Option<String>,
+    pub(crate) action_request_id: Option<String>,
     max_attempts: usize,
     sleep_hook: Option<SleepHook>,
     pub(crate) skip_real_sleep: bool,
@@ -116,6 +122,14 @@ impl ForwardClient {
             api_audience,
             grid_audience,
             org_id: cfg.org_id,
+            act_for_org: cfg
+                .act_for_org
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            action_request_id: cfg
+                .action_request_id
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             max_attempts: cfg.max_attempts.max(1),
             sleep_hook: cfg.sleep_hook,
             skip_real_sleep: cfg.skip_real_sleep,
@@ -136,6 +150,24 @@ impl ForwardClient {
 
     pub fn org_id(&self) -> Option<&str> {
         self.org_id.as_deref()
+    }
+
+    /// Return a cloned client configured with `X-Fwdi-Act-For-Org` and optional `X-Fwdi-Action-Request-Id`.
+    pub fn with_acting_for(
+        &self,
+        owner_org_id: Option<&str>,
+        action_request_id: Option<&str>,
+    ) -> Self {
+        let mut cloned = self.clone();
+        cloned.act_for_org = owner_org_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        cloned.action_request_id = action_request_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        cloned
     }
 
     pub fn http_client(&self) -> &Client {
@@ -179,6 +211,16 @@ impl ForwardClient {
             && let Ok(val) = HeaderValue::from_str(org)
         {
             base_headers.insert("x-organization-id", val);
+        }
+        if let Some(owner) = &self.act_for_org
+            && let Ok(val) = HeaderValue::from_str(owner)
+        {
+            base_headers.insert("x-fwdi-act-for-org", val);
+        }
+        if let Some(req_id) = &self.action_request_id
+            && let Ok(val) = HeaderValue::from_str(req_id)
+        {
+            base_headers.insert("x-fwdi-action-request-id", val);
         }
         if let Some(if_match) = &opts.if_match
             && let Ok(val) = HeaderValue::from_str(if_match)

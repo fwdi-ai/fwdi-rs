@@ -34,6 +34,230 @@ impl ForwardClient {
         Ok(data)
     }
 
+    pub async fn list_shared_clusters(
+        &self,
+        assigned_to_me: bool,
+    ) -> Result<serde_json::Value, ClientError> {
+        let mut query = Vec::new();
+        if assigned_to_me {
+            query.push(("assignedToMe".to_string(), "true".to_string()));
+        }
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                "/v1/clusters/shared",
+                &query,
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_cluster_connection_info(
+        &self,
+        cluster_id: &str,
+        owner_org_id: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let mut query = Vec::new();
+        if let Some(owner) = owner_org_id.map(str::trim).filter(|s| !s.is_empty()) {
+            query.push(("ownerOrgId".to_string(), owner.to_string()));
+        }
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/clusters/{cid}/connection-info"),
+                &query,
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_cluster_action_authority(&self) -> Result<serde_json::Value, ClientError> {
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                "/v1/clusters/action-authority",
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn list_cluster_action_requests(
+        &self,
+        cluster_id: &str,
+        status: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let mut query = Vec::new();
+        if let Some(st) = status.map(str::trim).filter(|s| !s.is_empty()) {
+            query.push(("status".to_string(), st.to_uppercase()));
+        }
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/clusters/{cid}/action-requests"),
+                &query,
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_cluster_action_request(
+        &self,
+        cluster_id: &str,
+        request_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let rid = encode_path_segment(request_id, "request_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/clusters/{cid}/action-requests/{rid}"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn create_cluster_action_request(
+        &self,
+        cluster_id: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let mut opts = RequestOptions {
+            idempotent: true,
+            ..RequestOptions::default()
+        };
+        if let Some(owner) = body
+            .get("ownerOrgId")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            opts.headers
+                .insert("x-fwdi-act-for-org".to_string(), owner.to_string());
+        }
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/clusters/{cid}/action-requests"),
+                &[],
+                Some(body),
+                &opts,
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn decide_cluster_action_request(
+        &self,
+        cluster_id: &str,
+        request_id: &str,
+        decision: &str,
+        decision_note: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let rid = encode_path_segment(request_id, "request_id")?;
+        let mut payload = serde_json::json!({ "decision": decision });
+        if let Some(note) = decision_note.map(str::trim).filter(|s| !s.is_empty())
+            && let Some(obj) = payload.as_object_mut()
+        {
+            obj.insert(
+                "decisionNote".to_string(),
+                serde_json::Value::String(note.to_string()),
+            );
+        }
+        let opts = RequestOptions {
+            idempotent: true,
+            ..RequestOptions::default()
+        };
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/clusters/{cid}/action-requests/{rid}/decide"),
+                &[],
+                Some(&payload),
+                &opts,
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn list_cluster_maintenance_windows(
+        &self,
+        cluster_id: &str,
+        include_inactive: bool,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let mut query = Vec::new();
+        if include_inactive {
+            query.push(("includeInactive".to_string(), "true".to_string()));
+        }
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/clusters/{cid}/maintenance-windows"),
+                &query,
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn create_cluster_maintenance_window(
+        &self,
+        cluster_id: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let opts = RequestOptions {
+            idempotent: true,
+            ..RequestOptions::default()
+        };
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/clusters/{cid}/maintenance-windows"),
+                &[],
+                Some(body),
+                &opts,
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn revoke_cluster_maintenance_window(
+        &self,
+        cluster_id: &str,
+        window_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let wid = encode_path_segment(window_id, "window_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::DELETE,
+                &format!("/v1/clusters/{cid}/maintenance-windows/{wid}"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
     pub async fn get_cluster_kubeconfig(
         &self,
         cluster_id: &str,
