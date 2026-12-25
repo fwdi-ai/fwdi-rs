@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -18,7 +18,16 @@ homepage = "https://docs.fwdi.ai"
 base64 = "0.22"
 clap = { version = "4.5", features = ["derive", "env"] }
 getrandom = "0.2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = [
+    "charset",
+    "http2",
+    "json",
+    "multipart",
+    "rustls-tls-native-roots",
+    "rustls-tls-webpki-roots",
+    "stream",
+    "system-proxy",
+] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"

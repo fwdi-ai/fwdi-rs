@@ -88,10 +88,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
             artifact: fwdi-linux-x86_64
           - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+            target: aarch64-unknown-linux-musl
             artifact: fwdi-linux-arm64
           - os: macos-latest
             target: aarch64-apple-darwin
@@ -111,8 +111,22 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
+      - name: Install musl toolchain on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools binutils
       - name: Build release binary
-        run: cargo build --locked --release --package fwdi-cli --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            export CC_x86_64_unknown_linux_musl=musl-gcc
+            export CC_aarch64_unknown_linux_musl=musl-gcc
+            export RUSTFLAGS="-C target-feature=+crt-static"
+          fi
+          cargo build --locked --release --package fwdi-cli --target ${{ matrix.target }}
       - name: Stage release artifact
         shell: bash
         run: |
@@ -123,6 +137,10 @@ jobs:
             cp "target/${{ matrix.target }}/release/fwdi" "dist/${{ matrix.artifact }}"
             chmod +x "dist/${{ matrix.artifact }}"
           fi
+      - name: Verify Linux binary has zero shared library dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/verify-static-linux.sh "dist/${{ matrix.artifact }}"
       - name: Detect optional code-signing credentials
         id: signing
         shell: bash
@@ -216,8 +234,36 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  verify-linux-compat:
+    needs: [build]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: fwdi-linux-x86_64
+          - os: ubuntu-24.04-arm
+            artifact: fwdi-linux-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-binary-${{ matrix.artifact }}
+          path: dist
+      - name: Verify static linking and 7-distro Linux compatibility (DNS, HTTPS, proxy+custom CA)
+        run: |
+          set -euo pipefail
+          chmod +x "dist/${{ matrix.artifact }}"
+          bash scripts/verify-static-linux.sh "dist/${{ matrix.artifact }}"
+          python3 scripts/verify-linux-distros.py "dist/${{ matrix.artifact }}" \
+            --expected-version "${GITHUB_REF_NAME#v}"
+
   publish-release:
-    needs: [qualify, build]
+    needs: [qualify, build, verify-linux-compat]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -321,7 +367,7 @@ jobs:
           fi
 
   publish-container:
-    needs: [qualify, build]
+    needs: [qualify, build, verify-linux-compat]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
