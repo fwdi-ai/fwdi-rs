@@ -8,10 +8,11 @@ use browser_auth::run_browser_pkce_login;
 use clap::Parser;
 use commands::{
     AgentAction, AgentRunsAction, AppsAction, AuditAction, AuthAction, BatchAction, Cli,
-    ClustersAction, Commands, ComputeAction, ContextAction, DeploymentAction, EvalAction,
-    FilesAction, InferenceAction, KeysAction, ModelsAction, SandboxAction,
-    ServiceAccountCredentialsAction, ServiceAccountFederationAction, ServiceAccountsAction,
-    TemplatesAction, TrainAction, UsageAction, VolumesAction,
+    ClusterMaintenanceWindowsAction, ClusterRequestsAction, ClustersAction, Commands,
+    ComputeAction, ContextAction, DeploymentAction, EvalAction, FilesAction, InferenceAction,
+    KeysAction, ModelsAction, SandboxAction, ServiceAccountCredentialsAction,
+    ServiceAccountFederationAction, ServiceAccountsAction, TemplatesAction, TrainAction,
+    UsageAction, VolumesAction,
 };
 use config::{
     ProfileEntry, StoredConfig, config_path, extract_one_time_secret, load_config, load_json_arg,
@@ -1100,8 +1101,25 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 KeysAction::Revoke { key_id } => client.revoke_key(key_id).await?,
             }
         }
-        Commands::Clusters { action } => {
-            let client = build_client(&cli, &stored)?;
+        Commands::Clusters {
+            act_for_org,
+            action_request_id,
+            action,
+        } => {
+            let base_client = build_client(&cli, &stored)?;
+            let client = if act_for_org.is_some() || action_request_id.is_some() {
+                if let Some(owner) = act_for_org
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let caller_org = base_client.org_id().unwrap_or("current-org");
+                    eprintln!("Acting for {owner} (your organization: {caller_org})");
+                }
+                base_client.with_acting_for(act_for_org.as_deref(), action_request_id.as_deref())
+            } else {
+                base_client
+            };
             match action {
                 ClustersAction::List => client.list_clusters().await?,
                 ClustersAction::Get { cluster_id } => client.get_cluster(cluster_id).await?,
@@ -1170,6 +1188,152 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     };
                     client.get_cluster_audit_logs(cluster_id, &query).await?
                 }
+                ClustersAction::Shared { assigned_to_me } => {
+                    client.list_shared_clusters(*assigned_to_me).await?
+                }
+                ClustersAction::ConnectionInfo { cluster_id } => {
+                    client
+                        .get_cluster_connection_info(cluster_id, act_for_org.as_deref())
+                        .await?
+                }
+                ClustersAction::ActionAuthority => client.get_cluster_action_authority().await?,
+                ClustersAction::Requests { action: req_act } => match req_act {
+                    ClusterRequestsAction::List { cluster_id, status } => {
+                        client
+                            .list_cluster_action_requests(cluster_id, status.as_deref())
+                            .await?
+                    }
+                    ClusterRequestsAction::Get {
+                        cluster_id,
+                        request_id,
+                    } => {
+                        client
+                            .get_cluster_action_request(cluster_id, request_id)
+                            .await?
+                    }
+                    ClusterRequestsAction::Create {
+                        cluster_id,
+                        disruptive_action,
+                        summary,
+                        reason,
+                        machine_ids,
+                        operation_id,
+                        window_start,
+                        window_end,
+                        expires_at,
+                    } => {
+                        let mut body = serde_json::json!({
+                            "action": disruptive_action,
+                            "summary": summary,
+                            "reason": reason,
+                            "machineIds": machine_ids,
+                            "operationId": operation_id,
+                        });
+                        if let Some(obj) = body.as_object_mut() {
+                            if let Some(owner) = act_for_org
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                            {
+                                obj.insert("ownerOrgId".to_string(), serde_json::json!(owner));
+                            }
+                            if let Some(ws) = window_start {
+                                obj.insert(
+                                    "requestedWindowStart".to_string(),
+                                    serde_json::json!(ws),
+                                );
+                            }
+                            if let Some(we) = window_end {
+                                obj.insert("requestedWindowEnd".to_string(), serde_json::json!(we));
+                            }
+                            if let Some(exp) = expires_at {
+                                obj.insert("expiresAt".to_string(), serde_json::json!(exp));
+                            }
+                        }
+                        let mut created = client
+                            .create_cluster_action_request(cluster_id, &body)
+                            .await?;
+                        let is_pending = created
+                            .get("actionRequest")
+                            .and_then(|v| v.get("status"))
+                            .and_then(|v| v.as_str())
+                            == Some("PENDING");
+                        if is_pending && let Some(obj) = created.as_object_mut() {
+                            obj.insert(
+                                "awaitingOwnerAgreement".to_string(),
+                                serde_json::json!(true),
+                            );
+                        }
+                        created
+                    }
+                    ClusterRequestsAction::Approve {
+                        cluster_id,
+                        request_id,
+                        note,
+                    } => {
+                        client
+                            .decide_cluster_action_request(
+                                cluster_id,
+                                request_id,
+                                "approve",
+                                note.as_deref(),
+                            )
+                            .await?
+                    }
+                    ClusterRequestsAction::Refuse {
+                        cluster_id,
+                        request_id,
+                        note,
+                    } => {
+                        client
+                            .decide_cluster_action_request(
+                                cluster_id,
+                                request_id,
+                                "refuse",
+                                note.as_deref(),
+                            )
+                            .await?
+                    }
+                },
+                ClustersAction::MaintenanceWindows { action: mw_act } => match mw_act {
+                    ClusterMaintenanceWindowsAction::List {
+                        cluster_id,
+                        include_inactive,
+                    } => {
+                        client
+                            .list_cluster_maintenance_windows(cluster_id, *include_inactive)
+                            .await?
+                    }
+                    ClusterMaintenanceWindowsAction::Create {
+                        cluster_id,
+                        approved_org_id,
+                        allowed_actions,
+                        allowed_machine_ids,
+                        starts_at,
+                        ends_at,
+                        reason,
+                    } => {
+                        let body = serde_json::json!({
+                            "approvedOrgId": approved_org_id,
+                            "allowedActions": allowed_actions,
+                            "allowedMachineIds": allowed_machine_ids,
+                            "startsAt": starts_at,
+                            "endsAt": ends_at,
+                            "reason": reason,
+                        });
+                        client
+                            .create_cluster_maintenance_window(cluster_id, &body)
+                            .await?
+                    }
+                    ClusterMaintenanceWindowsAction::Revoke {
+                        cluster_id,
+                        window_id,
+                    } => {
+                        client
+                            .revoke_cluster_maintenance_window(cluster_id, window_id)
+                            .await?
+                    }
+                },
             }
         }
         Commands::Sandbox { action } => {
@@ -1439,9 +1603,17 @@ async fn main() -> ExitCode {
     let fields = cli.fields.clone();
     match run(cli).await {
         Ok(CommandOutcome::Value(value)) => {
+            let awaiting = value
+                .get("awaitingOwnerAgreement")
+                .and_then(|v| v.as_bool())
+                == Some(true);
             let projected = project_fields(&value, fields.as_deref());
             println!("{}", format_value(&projected, out_fmt));
-            ExitCode::from(CliExitCode::Ok as u8)
+            if awaiting {
+                ExitCode::from(CliExitCode::AwaitingOwnerAgreement as u8)
+            } else {
+                ExitCode::from(CliExitCode::Ok as u8)
+            }
         }
         Ok(CommandOutcome::Streamed) => ExitCode::from(CliExitCode::Ok as u8),
         Err(err) => {
@@ -1655,6 +1827,46 @@ mod tests {
             &["fwdi", "clusters", "health", "clu_1"],
             &["fwdi", "clusters", "events", "clu_1"],
             &["fwdi", "clusters", "sla", "clu_1"],
+            &["fwdi", "clusters", "shared", "--assigned-to-me"],
+            &[
+                "fwdi",
+                "clusters",
+                "connection-info",
+                "clu_1",
+                "--for",
+                "org_owner_1",
+            ],
+            &["fwdi", "clusters", "action-authority"],
+            &[
+                "fwdi",
+                "clusters",
+                "--for",
+                "org_owner_1",
+                "--action-request-id",
+                "careq_1",
+                "get",
+                "clu_1",
+            ],
+            &["fwdi", "clusters", "requests", "list", "clu_1"],
+            &[
+                "fwdi",
+                "clusters",
+                "requests",
+                "create",
+                "clu_1",
+                "--for",
+                "org_owner_1",
+                "--action",
+                "reboot",
+                "--summary",
+                "Reboot",
+                "--reason",
+                "Recover",
+            ],
+            &[
+                "fwdi", "clusters", "requests", "approve", "clu_1", "careq_1",
+            ],
+            &["fwdi", "clusters", "maintenance-windows", "list", "clu_1"],
             &[
                 "fwdi",
                 "clusters",
