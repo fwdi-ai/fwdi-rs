@@ -690,6 +690,94 @@ async fn all_resource_domains_route_with_strict_audience_separation() {
         .unwrap();
     assert!(al["target"].as_str().unwrap().contains("verb=create"));
 
+    // 6b. FCLI-41d & ownerOrgId disambiguation + exit code 20
+    let shared = client.list_shared_clusters(true).await.unwrap();
+    assert_eq!(shared["target"], "/v1/clusters/shared?assignedToMe=true");
+    let conn = client
+        .get_cluster_connection_info("clu_1", Some("org_owner_1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        conn["target"],
+        "/v1/clusters/clu_1/connection-info?ownerOrgId=org_owner_1"
+    );
+    let auth_cat = client.get_cluster_action_authority().await.unwrap();
+    assert_eq!(auth_cat["target"], "/v1/clusters/action-authority");
+    let acting = client.with_acting_for(Some("org_owner_1"), Some("careq_1"));
+    acting.get_cluster("clu_1").await.unwrap();
+    {
+        let recorded = calls.lock().unwrap();
+        let last = recorded.last().unwrap();
+        assert_eq!(
+            last.headers.get("x-fwdi-act-for-org").map(String::as_str),
+            Some("org_owner_1")
+        );
+        assert_eq!(
+            last.headers
+                .get("x-fwdi-action-request-id")
+                .map(String::as_str),
+            Some("careq_1")
+        );
+    }
+    let req_create = acting
+        .create_cluster_action_request(
+            "clu_1",
+            &json!({
+                "ownerOrgId": "org_owner_1",
+                "action": "reboot",
+                "summary": "Reboot node",
+                "reason": "Clear stuck NVLink",
+                "machineIds": ["node-gpu-01"],
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(req_create["target"], "/v1/clusters/clu_1/action-requests");
+    acting
+        .list_cluster_action_requests("clu_1", Some("PENDING"))
+        .await
+        .unwrap();
+    acting
+        .get_cluster_action_request("clu_1", "careq_1")
+        .await
+        .unwrap();
+    acting
+        .decide_cluster_action_request("clu_1", "careq_1", "approve", Some("OK"))
+        .await
+        .unwrap();
+    acting
+        .create_cluster_maintenance_window(
+            "clu_1",
+            &json!({
+                "approvedOrgId": "org_res",
+                "allowedActions": ["upgrade"],
+                "startsAt": "2026-12-25T00:00:00Z",
+                "endsAt": "2026-12-25T04:00:00Z",
+            }),
+        )
+        .await
+        .unwrap();
+    acting
+        .list_cluster_maintenance_windows("clu_1", false)
+        .await
+        .unwrap();
+    acting
+        .revoke_cluster_maintenance_window("clu_1", "cmwin_1")
+        .await
+        .unwrap();
+
+    // 409 OWNER_AGREEMENT_REQUIRED maps to CliExitCode::AwaitingOwnerAgreement (20)
+    let api_err = fwdi_client::ForwardApiError::from_http(
+        409,
+        &reqwest::header::HeaderMap::new(),
+        r#"{"code":"CONFLICT","detail":{"code":"OWNER_AGREEMENT_REQUIRED","message":"Owner agreement required"}}"#,
+    );
+    assert_eq!(
+        api_err.cli_exit_code(),
+        fwdi_client::CliExitCode::AwaitingOwnerAgreement
+    );
+    assert_eq!(api_err.cli_exit_code().as_i32(), 20);
+
     // 7. Sandboxes, Training, Evals, Volumes, Compute, Templates, Apps, Audit, Health
     client.list_sandboxes().await.unwrap();
     client
@@ -791,11 +879,17 @@ async fn rotate_key_retains_old_key_when_verification_fails_and_probes_detect_un
                     serde_json::to_vec(&resp).unwrap(),
                 )
             }
-            ("GET", "/health") => (
+            ("GET", "/v1/models") => (
                 401,
                 "application/json",
                 vec![],
                 b"{\"code\":\"AUTH_REQUIRED\",\"message\":\"invalid key\"}".to_vec(),
+            ),
+            ("GET", "/health") => (
+                503,
+                "application/json",
+                vec![],
+                b"{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"degraded\"}".to_vec(),
             ),
             ("GET", "/.well-known/openid-configuration") => (
                 200,
@@ -867,4 +961,89 @@ async fn rotate_key_retains_old_key_when_verification_fails_and_probes_detect_un
 
     let run = client.get_agent_run("run_fallback").await.unwrap();
     assert_eq!(run["status"], "completed");
+}
+
+#[tokio::test]
+async fn bodyless_post_requests_send_content_length_zero_and_single_flight_dedups_tokens() {
+    let token_calls = Arc::new(Mutex::new(0usize));
+    let token_calls_bg = token_calls.clone();
+
+    let (base_url, calls) = spawn_router_server(Arc::new(move |call| {
+        let path = call.target.split('?').next().unwrap_or(&call.target);
+        match (call.method.as_str(), path) {
+            ("POST", "/v1/oauth/token") => {
+                *token_calls_bg.lock().unwrap() += 1;
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                let resp = json!({
+                    "access_token": "jwt_single_flight",
+                    "token_type": "Bearer",
+                    "expires_in": 900
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("POST", p) => {
+                assert_eq!(
+                    call.headers.get("content-length").map(String::as_str),
+                    Some("0"),
+                    "bodyless POST to {p} must send Content-Length: 0 for GCP LB compatibility"
+                );
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&json!({"ok": true, "path": p})).unwrap(),
+                )
+            }
+            ("GET", "/v1/models") => (200, "application/json", vec![], b"{\"data\":[]}".to_vec()),
+            _ => (200, "application/json", vec![], b"{}".to_vec()),
+        }
+    }))
+    .await;
+
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: base_url.clone(),
+        grid_base_url: base_url.clone(),
+        auth_url: base_url.clone(),
+        org_id: Some("org_1".to_string()),
+        auth: AuthMode::ClientCredentials {
+            client_id: "svc_1".to_string(),
+            client_secret: "fwsa_test_secret_12345678".to_string(),
+            auth_url: base_url,
+            scopes: vec![],
+        },
+        ..Default::default()
+    })
+    .unwrap();
+
+    // Concurrent calls for the same audience should issue exactly 1 /v1/oauth/token exchange.
+    let (r1, r2, r3) = tokio::join!(
+        client.list_models(),
+        client.list_models(),
+        client.list_models(),
+    );
+    r1.unwrap();
+    r2.unwrap();
+    r3.unwrap();
+    assert_eq!(*token_calls.lock().unwrap(), 1);
+
+    // Every bodyless POST must send Content-Length: 0.
+    client
+        .set_service_account_status("svc_1", false, None)
+        .await
+        .unwrap();
+    client
+        .set_service_account_status("svc_1", true, None)
+        .await
+        .unwrap();
+    client.cancel_batch("bat_1").await.unwrap();
+    client.cancel_agent_run("run_1").await.unwrap();
+    client.resume_training_job("job_1").await.unwrap();
+    client.cancel_training_job("job_1").await.unwrap();
+    client.snapshot_sandbox("sbx_1", None).await.unwrap();
+    assert!(calls.lock().unwrap().len() >= 10);
 }

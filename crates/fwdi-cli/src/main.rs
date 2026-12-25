@@ -2,15 +2,17 @@ mod browser_auth;
 mod commands;
 mod config;
 mod output;
+mod schema;
 
 use browser_auth::run_browser_pkce_login;
 use clap::Parser;
 use commands::{
     AgentAction, AgentRunsAction, AppsAction, AuditAction, AuthAction, BatchAction, Cli,
-    ClustersAction, Commands, ComputeAction, ContextAction, DeploymentAction, EvalAction,
-    FilesAction, InferenceAction, KeysAction, ModelsAction, SandboxAction,
-    ServiceAccountCredentialsAction, ServiceAccountFederationAction, ServiceAccountsAction,
-    TemplatesAction, TrainAction, UsageAction, VolumesAction,
+    ClusterMaintenanceWindowsAction, ClusterRequestsAction, ClustersAction, Commands,
+    ComputeAction, ContextAction, DeploymentAction, EvalAction, FilesAction, InferenceAction,
+    KeysAction, ModelsAction, SandboxAction, ServiceAccountCredentialsAction,
+    ServiceAccountFederationAction, ServiceAccountsAction, TemplatesAction, TrainAction,
+    UsageAction, VolumesAction,
 };
 use config::{
     ProfileEntry, StoredConfig, config_path, extract_one_time_secret, load_config, load_json_arg,
@@ -24,7 +26,7 @@ use fwdi_client::{
     EstimateAgentRunRequest, ForkSandboxRequest, ForwardClient, ForwardClientConfig, OidcProvider,
     UpdateDeploymentRequest, UpdateServiceAccountRequest, mask_secret, redact_secrets,
 };
-use output::format_value;
+use output::{format_value, project_fields};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -34,39 +36,119 @@ enum CommandOutcome {
     Streamed,
 }
 
+const PYTHON_ONLY_COMMANDS: &[&str] = &[
+    "architect",
+    "capabilities",
+    "env",
+    "grants",
+    "local",
+    "login",
+    "marketplace",
+    "mcp",
+    "onboarding",
+    "policy",
+    "qualify",
+    "reimaginer",
+    "reseller",
+    "secops",
+    "settings",
+    "status",
+    "studio",
+    "support",
+    "traces",
+    "tunnel",
+    "vault",
+    "vector-maps",
+    "webhooks",
+    "yield",
+];
+
+fn env_first(names: &[&str]) -> Option<String> {
+    for name in names {
+        if let Ok(val) = std::env::var(name)
+            && !val.trim().is_empty()
+        {
+            return Some(val);
+        }
+    }
+    None
+}
+
+fn find_python_only_handoff(raw_args: &[String]) -> Option<String> {
+    let mut idx = 1usize;
+    while idx < raw_args.len() {
+        let tok = raw_args[idx].as_str();
+        if matches!(
+            tok,
+            "-o" | "--output"
+                | "--format"
+                | "--fields"
+                | "--profile"
+                | "--base-url"
+                | "--grid-url"
+                | "--auth-url"
+                | "--org-id"
+                | "--idempotency-key"
+        ) {
+            idx += 2;
+            continue;
+        }
+        if tok.starts_with('-') {
+            idx += 1;
+            continue;
+        }
+        if PYTHON_ONLY_COMMANDS.contains(&tok) {
+            let tail = raw_args[idx..].join(" ");
+            return Some(format!(
+                "Command `{tok}` is currently provided by the Python CLI (`fwdi`). Run it with:\n  uvx fwdi {tail}\n(or install via `uv tool install fwdi`)."
+            ));
+        }
+        return None;
+    }
+    None
+}
+
 fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, ClientError> {
     let pname = cli
         .profile
         .clone()
+        .or_else(|| env_first(&["FORWARD_PROFILE"]))
         .unwrap_or_else(|| stored.active_profile.clone());
     let entry = stored.profiles.get(&pname).cloned().unwrap_or_default();
 
     let api_base_url = cli
         .base_url
         .clone()
+        .or_else(|| env_first(&["FORWARD_BASE_URL"]))
         .or(entry.base_url)
         .unwrap_or_else(|| DEFAULT_API_BASE_URL.to_string());
     let grid_base_url = cli
         .grid_url
         .clone()
+        .or_else(|| env_first(&["FORWARD_GRID_URL"]))
         .or(entry.grid_url)
         .unwrap_or_else(|| DEFAULT_GRID_BASE_URL.to_string());
     let auth_url = cli
         .auth_url
         .clone()
+        .or_else(|| env_first(&["FORWARD_AUTH_URL"]))
         .or(entry.auth_url)
         .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
-    let org_id = cli.org_id.clone().or(entry.org_id);
+    let org_id = cli
+        .org_id
+        .clone()
+        .or_else(|| env_first(&["FORWARD_ORG_ID"]))
+        .or(entry.org_id);
 
-    let env_cid = std::env::var("FWDI_CLIENT_ID")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let env_csec = std::env::var("FWDI_CLIENT_SECRET")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let env_key = std::env::var("FWDI_API_KEY")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
+    let env_cid = env_first(&["FWDI_CLIENT_ID", "FORWARD_CLIENT_ID"]);
+    let env_csec = env_first(&["FWDI_CLIENT_SECRET", "FORWARD_CLIENT_SECRET"]);
+    let env_key = env_first(&[
+        "FWDI_API_KEY",
+        "FORWARD_API_KEY",
+        "FORLEX_API_KEY",
+        "FWDI_GRID_TOKEN",
+        "FORWARD_GRID_TOKEN",
+    ]);
 
     let client_id = env_cid.or(entry.client_id);
     let client_secret = env_csec.or(entry.client_secret);
@@ -91,7 +173,7 @@ fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, Clien
             auth_url: auth_url.clone(),
             scopes: vec![],
         },
-        _ => match env_key.or(entry.api_key) {
+        _ => match env_key.or(entry.api_key).or(entry.grid_token) {
             Some(k) => AuthMode::ApiKey(k),
             None => match entry.access_token {
                 Some(access_token) => AuthMode::OAuthTokens {
@@ -192,6 +274,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             "version": env!("CARGO_PKG_VERSION"),
             "runtime": "rust",
         }),
+        Commands::ExportCliSchema => schema::export_cli_schema(),
         Commands::Doctor { offline } => {
             let client = build_client(&cli, &stored)?;
             let cfg_file = config_path();
@@ -351,6 +434,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     .await?;
                     let entry = ProfileEntry {
                         api_key: None,
+                        grid_token: existing.grid_token,
                         access_token: Some(login.token.access_token.clone()),
                         refresh_token: login.token.refresh_token.clone(),
                         oauth_client_id: Some(login.client_id.clone()),
@@ -388,6 +472,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     }
                     let entry = ProfileEntry {
                         api_key: key.clone(),
+                        grid_token: None,
                         access_token: None,
                         refresh_token: None,
                         oauth_client_id: None,
@@ -921,6 +1006,18 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     }
                     AgentRunsAction::Cancel { run_id } => client.cancel_agent_run(run_id).await?,
                 },
+                AgentAction::Status { run_id } => client.get_agent_run(run_id).await?,
+                AgentAction::Receipt { run_id } => client.get_agent_receipt(run_id).await?,
+                AgentAction::Resume {
+                    run_id,
+                    decision,
+                    note,
+                } => {
+                    client
+                        .resume_agent_run(run_id, decision, note.as_deref())
+                        .await?
+                }
+                AgentAction::Cancel { run_id } => client.cancel_agent_run(run_id).await?,
             }
         }
         Commands::Usage { action } => {
@@ -1004,8 +1101,25 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 KeysAction::Revoke { key_id } => client.revoke_key(key_id).await?,
             }
         }
-        Commands::Clusters { action } => {
-            let client = build_client(&cli, &stored)?;
+        Commands::Clusters {
+            act_for_org,
+            action_request_id,
+            action,
+        } => {
+            let base_client = build_client(&cli, &stored)?;
+            let client = if act_for_org.is_some() || action_request_id.is_some() {
+                if let Some(owner) = act_for_org
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let caller_org = base_client.org_id().unwrap_or("current-org");
+                    eprintln!("Acting for {owner} (your organization: {caller_org})");
+                }
+                base_client.with_acting_for(act_for_org.as_deref(), action_request_id.as_deref())
+            } else {
+                base_client
+            };
             match action {
                 ClustersAction::List => client.list_clusters().await?,
                 ClustersAction::Get { cluster_id } => client.get_cluster(cluster_id).await?,
@@ -1074,6 +1188,152 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     };
                     client.get_cluster_audit_logs(cluster_id, &query).await?
                 }
+                ClustersAction::Shared { assigned_to_me } => {
+                    client.list_shared_clusters(*assigned_to_me).await?
+                }
+                ClustersAction::ConnectionInfo { cluster_id } => {
+                    client
+                        .get_cluster_connection_info(cluster_id, act_for_org.as_deref())
+                        .await?
+                }
+                ClustersAction::ActionAuthority => client.get_cluster_action_authority().await?,
+                ClustersAction::Requests { action: req_act } => match req_act {
+                    ClusterRequestsAction::List { cluster_id, status } => {
+                        client
+                            .list_cluster_action_requests(cluster_id, status.as_deref())
+                            .await?
+                    }
+                    ClusterRequestsAction::Get {
+                        cluster_id,
+                        request_id,
+                    } => {
+                        client
+                            .get_cluster_action_request(cluster_id, request_id)
+                            .await?
+                    }
+                    ClusterRequestsAction::Create {
+                        cluster_id,
+                        disruptive_action,
+                        summary,
+                        reason,
+                        machine_ids,
+                        operation_id,
+                        window_start,
+                        window_end,
+                        expires_at,
+                    } => {
+                        let mut body = serde_json::json!({
+                            "action": disruptive_action,
+                            "summary": summary,
+                            "reason": reason,
+                            "machineIds": machine_ids,
+                            "operationId": operation_id,
+                        });
+                        if let Some(obj) = body.as_object_mut() {
+                            if let Some(owner) = act_for_org
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                            {
+                                obj.insert("ownerOrgId".to_string(), serde_json::json!(owner));
+                            }
+                            if let Some(ws) = window_start {
+                                obj.insert(
+                                    "requestedWindowStart".to_string(),
+                                    serde_json::json!(ws),
+                                );
+                            }
+                            if let Some(we) = window_end {
+                                obj.insert("requestedWindowEnd".to_string(), serde_json::json!(we));
+                            }
+                            if let Some(exp) = expires_at {
+                                obj.insert("expiresAt".to_string(), serde_json::json!(exp));
+                            }
+                        }
+                        let mut created = client
+                            .create_cluster_action_request(cluster_id, &body)
+                            .await?;
+                        let is_pending = created
+                            .get("actionRequest")
+                            .and_then(|v| v.get("status"))
+                            .and_then(|v| v.as_str())
+                            == Some("PENDING");
+                        if is_pending && let Some(obj) = created.as_object_mut() {
+                            obj.insert(
+                                "awaitingOwnerAgreement".to_string(),
+                                serde_json::json!(true),
+                            );
+                        }
+                        created
+                    }
+                    ClusterRequestsAction::Approve {
+                        cluster_id,
+                        request_id,
+                        note,
+                    } => {
+                        client
+                            .decide_cluster_action_request(
+                                cluster_id,
+                                request_id,
+                                "approve",
+                                note.as_deref(),
+                            )
+                            .await?
+                    }
+                    ClusterRequestsAction::Refuse {
+                        cluster_id,
+                        request_id,
+                        note,
+                    } => {
+                        client
+                            .decide_cluster_action_request(
+                                cluster_id,
+                                request_id,
+                                "refuse",
+                                note.as_deref(),
+                            )
+                            .await?
+                    }
+                },
+                ClustersAction::MaintenanceWindows { action: mw_act } => match mw_act {
+                    ClusterMaintenanceWindowsAction::List {
+                        cluster_id,
+                        include_inactive,
+                    } => {
+                        client
+                            .list_cluster_maintenance_windows(cluster_id, *include_inactive)
+                            .await?
+                    }
+                    ClusterMaintenanceWindowsAction::Create {
+                        cluster_id,
+                        approved_org_id,
+                        allowed_actions,
+                        allowed_machine_ids,
+                        starts_at,
+                        ends_at,
+                        reason,
+                    } => {
+                        let body = serde_json::json!({
+                            "approvedOrgId": approved_org_id,
+                            "allowedActions": allowed_actions,
+                            "allowedMachineIds": allowed_machine_ids,
+                            "startsAt": starts_at,
+                            "endsAt": ends_at,
+                            "reason": reason,
+                        });
+                        client
+                            .create_cluster_maintenance_window(cluster_id, &body)
+                            .await?
+                    }
+                    ClusterMaintenanceWindowsAction::Revoke {
+                        cluster_id,
+                        window_id,
+                    } => {
+                        client
+                            .revoke_cluster_maintenance_window(cluster_id, window_id)
+                            .await?
+                    }
+                },
             }
         }
         Commands::Sandbox { action } => {
@@ -1326,12 +1586,34 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let raw_args: Vec<String> = std::env::args().collect();
+    let cli = match Cli::try_parse_from(&raw_args) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            if err.kind() == clap::error::ErrorKind::InvalidSubcommand
+                && let Some(handoff) = find_python_only_handoff(&raw_args)
+            {
+                eprintln!("{handoff}");
+                return ExitCode::from(CliExitCode::Usage as u8);
+            }
+            err.exit();
+        }
+    };
     let out_fmt = cli.output;
+    let fields = cli.fields.clone();
     match run(cli).await {
         Ok(CommandOutcome::Value(value)) => {
-            println!("{}", format_value(&value, out_fmt));
-            ExitCode::from(CliExitCode::Ok as u8)
+            let awaiting = value
+                .get("awaitingOwnerAgreement")
+                .and_then(|v| v.as_bool())
+                == Some(true);
+            let projected = project_fields(&value, fields.as_deref());
+            println!("{}", format_value(&projected, out_fmt));
+            if awaiting {
+                ExitCode::from(CliExitCode::AwaitingOwnerAgreement as u8)
+            } else {
+                ExitCode::from(CliExitCode::Ok as u8)
+            }
         }
         Ok(CommandOutcome::Streamed) => ExitCode::from(CliExitCode::Ok as u8),
         Err(err) => {
@@ -1545,6 +1827,46 @@ mod tests {
             &["fwdi", "clusters", "health", "clu_1"],
             &["fwdi", "clusters", "events", "clu_1"],
             &["fwdi", "clusters", "sla", "clu_1"],
+            &["fwdi", "clusters", "shared", "--assigned-to-me"],
+            &[
+                "fwdi",
+                "clusters",
+                "connection-info",
+                "clu_1",
+                "--for",
+                "org_owner_1",
+            ],
+            &["fwdi", "clusters", "action-authority"],
+            &[
+                "fwdi",
+                "clusters",
+                "--for",
+                "org_owner_1",
+                "--action-request-id",
+                "careq_1",
+                "get",
+                "clu_1",
+            ],
+            &["fwdi", "clusters", "requests", "list", "clu_1"],
+            &[
+                "fwdi",
+                "clusters",
+                "requests",
+                "create",
+                "clu_1",
+                "--for",
+                "org_owner_1",
+                "--action",
+                "reboot",
+                "--summary",
+                "Reboot",
+                "--reason",
+                "Recover",
+            ],
+            &[
+                "fwdi", "clusters", "requests", "approve", "clu_1", "careq_1",
+            ],
+            &["fwdi", "clusters", "maintenance-windows", "list", "clu_1"],
             &[
                 "fwdi",
                 "clusters",
@@ -1856,5 +2178,83 @@ mod tests {
         assert_eq!(params.code, "auth_code_123");
         assert_eq!(params.state, "csrf_state_xyz");
         assert!(params.error.is_none());
+    }
+
+    #[test]
+    fn fcli32a_parity_formats_fields_aliases_legacy_config_and_python_handoff() {
+        // Output formats jsonl + text + --fields projection
+        let sample = serde_json::json!({
+            "deployments": [
+                {"id": "dep_1", "name": "alpha", "status": "running"},
+                {"id": "dep_2", "name": "beta", "status": "cold"}
+            ]
+        });
+        let projected = project_fields(&sample, Some("id,status"));
+        assert_eq!(
+            projected["deployments"][0],
+            serde_json::json!({"id": "dep_1", "status": "running"})
+        );
+        let jsonl = format_value(&projected, OutputFormat::Jsonl);
+        assert_eq!(jsonl.lines().count(), 2);
+        let text = format_value(
+            &serde_json::json!({"status": "ok", "version": "0.2.2"}),
+            OutputFormat::Text,
+        );
+        assert!(text.contains("status: ok"));
+
+        // Parity subcommand aliases: `inference test`, `agent status|receipt|resume|cancel`
+        for argv in [
+            vec![
+                "fwdi",
+                "--output",
+                "jsonl",
+                "--fields",
+                "id",
+                "inference",
+                "test",
+                "--model",
+                "grid-auto",
+                "--prompt",
+                "hi",
+            ],
+            vec!["fwdi", "--output", "text", "agent", "status", "run_1"],
+            vec!["fwdi", "agent", "receipt", "run_1"],
+            vec!["fwdi", "agent", "resume", "run_1", "--decision", "approve"],
+            vec!["fwdi", "agent", "cancel", "run_1"],
+        ] {
+            assert!(
+                Cli::try_parse_from(&argv).is_ok(),
+                "failed parsing {argv:?}"
+            );
+        }
+
+        // Python-only command handoff prints actionable `uvx fwdi ...` guidance
+        let handoff = find_python_only_handoff(&[
+            "fwdi".to_string(),
+            "--output".to_string(),
+            "json".to_string(),
+            "reimaginer".to_string(),
+            "workspace".to_string(),
+        ])
+        .expect("expected handoff for reimaginer");
+        assert!(handoff.contains("uvx fwdi reimaginer workspace"));
+        assert!(
+            find_python_only_handoff(&[
+                "fwdi".to_string(),
+                "models".to_string(),
+                "list".to_string()
+            ])
+            .is_none()
+        );
+
+        // Legacy ~/.forward/config.json field alias (`grid_base_url`) deserializes cleanly
+        let legacy: StoredConfig = serde_json::from_str(
+            r#"{"active_profile":"dev","profiles":{"dev":{"base_url":"https://api.test.fwdi.ai","grid_base_url":"https://bff.test.fwdi.ai","org_id":"org_1","api_key":"fwk_test_123456"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            legacy.profiles["dev"].grid_url.as_deref(),
+            Some("https://bff.test.fwdi.ai")
+        );
     }
 }
