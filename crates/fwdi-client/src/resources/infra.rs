@@ -674,4 +674,38 @@ impl ForwardClient {
             .await?;
         Ok(data)
     }
+
+    // ---- OmniScheduler Placement Quotes & Availability (`ENG-10626`) ----
+
+    pub async fn scheduler_quote(
+        &self,
+        spec: &serde_json::Value,
+    ) -> Result<serde_json::Value, ClientError> {
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                "/v1/scheduler/quote",
+                &[],
+                Some(spec),
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn compute_availability(
+        &self,
+        query: &[(String, String)],
+    ) -> Result<serde_json::Value, ClientError> {
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                "/v1/compute/availability",
+                query,
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
 }
