@@ -189,3 +189,128 @@ async fn binary_streams_chat_completions_tokens_to_stdout() {
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "Streamed OK\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn binary_scheduler_quote_and_compute_availability_enforce_decision_2a_zone_flags() {
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured_srv = captured.clone();
+
+    tokio::spawn(async move {
+        for _ in 0..2 {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
+                let is_quote = req_str.starts_with("POST /v1/scheduler/quote");
+                captured_srv.lock().unwrap().push(req_str);
+                let body = if is_quote {
+                    r#"{"placed":true,"placement_zone":"eu","applied_objective":"fastest_start","schedulerCapabilitySummary":{"effectiveScope":"eu","appliedObjective":"fastest_start","availabilityState":"available"}}"#
+                } else {
+                    r#"{"sku_id":"h100","placement_zone":"global","reserves_hardware":false,"available":true}"#
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        }
+    });
+
+    let dir = std::env::temp_dir().join(format!(
+        "fwdi-bin-omni-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("config.json");
+    let url = format!("http://{addr}");
+
+    let cfg1 = cfg_path.clone();
+    let url1 = url.clone();
+    let quote_out = tokio::task::spawn_blocking(move || {
+        Command::new(fwdi_bin())
+            .env("FWDI_CONFIG_PATH", &cfg1)
+            .env("FWDI_API_KEY", "fwk_omni_test_1234567890")
+            .args([
+                "--grid-url",
+                &url1,
+                "scheduler",
+                "quote",
+                "--sku",
+                "h100",
+                "--zone",
+                "eu",
+                "--region",
+                "europe-west4",
+                "--cloud",
+                "gcp",
+                "--objective",
+                "fastest_start",
+                "--max-rtt-ms",
+                "25",
+            ])
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(
+        quote_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&quote_out.stderr)
+    );
+    let q_json: serde_json::Value = serde_json::from_slice(&quote_out.stdout).unwrap();
+    assert_eq!(q_json["placed"], true);
+    assert_eq!(q_json["placement_zone"], "eu");
+
+    let cfg2 = cfg_path.clone();
+    let url2 = url.clone();
+    let avail_out = tokio::task::spawn_blocking(move || {
+        Command::new(fwdi_bin())
+            .env("FWDI_CONFIG_PATH", &cfg2)
+            .env("FWDI_API_KEY", "fwk_omni_test_1234567890")
+            .args([
+                "--grid-url",
+                &url2,
+                "compute",
+                "availability",
+                "--sku",
+                "h100",
+            ])
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(
+        avail_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&avail_out.stderr)
+    );
+    let a_json: serde_json::Value = serde_json::from_slice(&avail_out.stdout).unwrap();
+    assert_eq!(a_json["reserves_hardware"], false);
+    assert_eq!(a_json["placement_zone"], "global");
+
+    let reqs = captured.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs[0].contains("POST /v1/scheduler/quote"));
+    assert!(reqs[0].contains("\"zone\":\"eu\""));
+    assert!(reqs[0].contains("\"regions\":[\"europe-west4\"]"));
+    assert!(reqs[0].contains("\"objective\":\"fastest_start\""));
+    assert!(reqs[1].contains("GET /v1/compute/availability?"));
+    assert!(reqs[1].contains("placement_zone=global"));
+    assert!(reqs[1].contains("objective=lowest_cost_to_finish"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
