@@ -142,10 +142,15 @@ pub enum Commands {
         #[command(subcommand)]
         action: VolumesAction,
     },
-    /// Inspect SKUs and launch/terminate on-demand GPU instances
+    /// Inspect SKUs, multi-cloud availability, and launch/terminate on-demand GPU instances
     Compute {
         #[command(subcommand)]
         action: ComputeAction,
+    },
+    /// Request multi-cloud OmniScheduler placement quotes without reserving hardware
+    Scheduler {
+        #[command(subcommand)]
+        action: SchedulerAction,
     },
     /// List and dry-run agent templates
     Templates {
@@ -330,6 +335,22 @@ pub enum DeploymentAction {
         labels: Vec<String>,
         #[arg(long)]
         cluster_id: Option<String>,
+        /// Placement zone: global (default), us, eu, br, apac, or regions
+        #[arg(long, default_value = "global", value_parser = ["global", "us", "eu", "br", "apac", "regions"])]
+        zone: String,
+        /// Explicit region filter (repeatable, e.g. --region us-east-2 --region us-central1)
+        #[arg(long = "region")]
+        regions: Vec<String>,
+        /// Cloud preference: any (default), aws, gcp, or owned
+        #[arg(long, default_value = "any", value_parser = ["any", "aws", "gcp", "owned"])]
+        cloud: String,
+        /// Ranking objective
+        #[arg(
+            long,
+            default_value = "lowest_cost_to_finish",
+            value_parser = ["lowest_cost_to_finish", "lowest_hourly_rate", "fastest_start"]
+        )]
+        objective: String,
     },
     Update {
         id: String,
@@ -710,6 +731,22 @@ pub enum SandboxAction {
         gpu_count: u32,
         #[arg(long)]
         gpu_type: Option<String>,
+        /// Placement zone: global (default), us, eu, br, apac, or regions
+        #[arg(long, default_value = "global", value_parser = ["global", "us", "eu", "br", "apac", "regions"])]
+        zone: String,
+        /// Explicit region filter (repeatable, e.g. --region us-east-2)
+        #[arg(long = "region")]
+        regions: Vec<String>,
+        /// Cloud preference: any (default), aws, gcp, or owned
+        #[arg(long, default_value = "any", value_parser = ["any", "aws", "gcp", "owned"])]
+        cloud: String,
+        /// Ranking objective
+        #[arg(
+            long,
+            default_value = "lowest_cost_to_finish",
+            value_parser = ["lowest_cost_to_finish", "lowest_hourly_rate", "fastest_start"]
+        )]
+        objective: String,
         #[arg(long)]
         spec: Option<String>,
     },
@@ -756,6 +793,22 @@ pub enum TrainAction {
         /// Inline JSON object or path to a JSON spec file
         #[arg(long)]
         spec: String,
+        /// Placement zone: global (default), us, eu, br, apac, or regions
+        #[arg(long, default_value = "global", value_parser = ["global", "us", "eu", "br", "apac", "regions"])]
+        zone: String,
+        /// Explicit region filter (repeatable, e.g. --region us-east-2)
+        #[arg(long = "region")]
+        regions: Vec<String>,
+        /// Cloud preference: any (default), aws, gcp, or owned
+        #[arg(long, default_value = "any", value_parser = ["any", "aws", "gcp", "owned"])]
+        cloud: String,
+        /// Ranking objective
+        #[arg(
+            long,
+            default_value = "lowest_cost_to_finish",
+            value_parser = ["lowest_cost_to_finish", "lowest_hourly_rate", "fastest_start"]
+        )]
+        objective: String,
     },
     Pause {
         job_id: String,
@@ -831,6 +884,41 @@ pub enum VolumesAction {
 pub enum ComputeAction {
     Skus,
     List,
+    /// Inspect multi-cloud compute availability without reserving hardware (`GET /v1/compute/availability`)
+    Availability {
+        #[arg(long, default_value = "h100")]
+        sku: String,
+        /// Placement zone: global (default), us, eu, br, apac, or regions
+        #[arg(long, default_value = "global", value_parser = ["global", "us", "eu", "br", "apac", "regions"])]
+        zone: String,
+        /// Explicit region filter (repeatable, e.g. --region us-east-2 --region us-central1)
+        #[arg(long = "region")]
+        regions: Vec<String>,
+        /// Cloud preference: any (default), aws, gcp, or owned
+        #[arg(long, default_value = "any", value_parser = ["any", "aws", "gcp", "owned"])]
+        cloud: String,
+        /// Ranking objective
+        #[arg(
+            long,
+            default_value = "lowest_cost_to_finish",
+            value_parser = ["lowest_cost_to_finish", "lowest_hourly_rate", "fastest_start"]
+        )]
+        objective: String,
+        #[arg(long, default_value = "sandboxes")]
+        workload_kind: String,
+        #[arg(long, default_value_t = 1)]
+        units: u32,
+        #[arg(long)]
+        gpus: Option<u32>,
+        #[arg(long)]
+        vcpus: Option<u32>,
+        #[arg(long, default_value_t = false)]
+        no_spot: bool,
+        #[arg(long, default_value_t = false)]
+        sovereign_p0b: bool,
+        #[arg(long)]
+        max_rtt_ms: Option<f64>,
+    },
     Launch {
         #[arg(long)]
         sku: String,
@@ -838,13 +926,78 @@ pub enum ComputeAction {
         name: Option<String>,
         #[arg(long, default_value_t = 1)]
         gpus: u32,
-        #[arg(long, default_value = "us-central1")]
-        region: String,
+        /// Placement zone: global (default), us, eu, br, apac, or regions
+        #[arg(long, default_value = "global", value_parser = ["global", "us", "eu", "br", "apac", "regions"])]
+        zone: String,
+        /// Optional explicit region pin (overrides zone-wide auto-placement when set)
+        #[arg(long)]
+        region: Option<String>,
+        /// Cloud preference: any (default), aws, gcp, or owned
+        #[arg(long, default_value = "any", value_parser = ["any", "aws", "gcp", "owned"])]
+        cloud: String,
+        /// Ranking objective
+        #[arg(
+            long,
+            default_value = "lowest_cost_to_finish",
+            value_parser = ["lowest_cost_to_finish", "lowest_hourly_rate", "fastest_start"]
+        )]
+        objective: String,
         #[arg(long)]
         ssh_public_key: Option<String>,
     },
     Terminate {
         allocation_id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SchedulerAction {
+    /// Request a multi-cloud placement quote (`POST /v1/scheduler/quote`) without reserving capacity
+    Quote {
+        #[arg(long)]
+        sku: String,
+        #[arg(long, default_value = "serverless_training")]
+        workload_kind: String,
+        #[arg(long, default_value_t = 1)]
+        units: u32,
+        #[arg(long, default_value_t = 8)]
+        gpus: u32,
+        #[arg(long, default_value_t = 0)]
+        vcpus: u32,
+        /// Placement zone: global (default), us, eu, br, apac, or regions
+        #[arg(long, default_value = "global", value_parser = ["global", "us", "eu", "br", "apac", "regions"])]
+        zone: String,
+        /// Explicit region filter (repeatable, e.g. --region us-east-2 --region us-central1)
+        #[arg(long = "region")]
+        regions: Vec<String>,
+        #[arg(long)]
+        zone_pin: Option<String>,
+        /// Cloud preference: any (default), aws, gcp, or owned
+        #[arg(long, default_value = "any", value_parser = ["any", "aws", "gcp", "owned"])]
+        cloud: String,
+        /// Ranking objective
+        #[arg(
+            long,
+            default_value = "lowest_cost_to_finish",
+            value_parser = ["lowest_cost_to_finish", "lowest_hourly_rate", "fastest_start"]
+        )]
+        objective: String,
+        #[arg(long, default_value_t = 1.0)]
+        runtime_hours: f64,
+        #[arg(long)]
+        deadline_hours: Option<f64>,
+        #[arg(long, default_value_t = 2)]
+        max_attempts: u32,
+        #[arg(long)]
+        max_hourly_price_usd: Option<String>,
+        #[arg(long)]
+        max_rtt_ms: Option<f64>,
+        #[arg(long, default_value_t = false)]
+        no_spot: bool,
+        #[arg(long, default_value_t = false)]
+        sovereign_p0b: bool,
+        #[arg(long, default_value_t = false)]
+        no_explain: bool,
     },
 }
 

@@ -10,7 +10,7 @@ use commands::{
     AgentAction, AgentRunsAction, AppsAction, AuditAction, AuthAction, BatchAction, Cli,
     ClusterMaintenanceWindowsAction, ClusterRequestsAction, ClustersAction, Commands,
     ComputeAction, ContextAction, DeploymentAction, EvalAction, FilesAction, InferenceAction,
-    KeysAction, ModelsAction, SandboxAction, ServiceAccountCredentialsAction,
+    KeysAction, ModelsAction, SandboxAction, SchedulerAction, ServiceAccountCredentialsAction,
     ServiceAccountFederationAction, ServiceAccountsAction, TemplatesAction, TrainAction,
     UsageAction, VolumesAction,
 };
@@ -755,8 +755,19 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     external_id,
                     labels,
                     cluster_id,
+                    zone,
+                    regions,
+                    cloud,
+                    objective,
                 } => {
                     let lmap = parse_labels(labels)?;
+                    let mut placement = serde_json::json!({
+                        "zone": zone,
+                        "cloud": cloud,
+                    });
+                    if !regions.is_empty() {
+                        placement["regions"] = serde_json::json!(regions);
+                    }
                     let req = CreateDeploymentRequest {
                         name: name.clone(),
                         model_id: model.clone(),
@@ -765,6 +776,8 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                         external_id: external_id.clone(),
                         labels: lmap,
                         cluster_id: cluster_id.clone(),
+                        placement: Some(placement),
+                        objective: Some(objective.clone()),
                         ..Default::default()
                     };
                     serde_json::to_value(client.create_deployment(&req, idem_key).await?)?
@@ -1348,10 +1361,27 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     disk_gib,
                     gpu_count,
                     gpu_type,
+                    zone,
+                    regions,
+                    cloud,
+                    objective,
                     spec,
                 } => {
+                    let mut placement = serde_json::json!({
+                        "zone": zone,
+                        "cloud": cloud,
+                    });
+                    if !regions.is_empty() {
+                        placement["regions"] = serde_json::json!(regions);
+                    }
                     let payload = if let Some(raw_spec) = spec {
-                        load_json_arg(raw_spec)?
+                        let mut p = load_json_arg(raw_spec)?;
+                        if let Some(obj) = p.as_object_mut() {
+                            obj.entry("placement").or_insert(placement);
+                            obj.entry("objective")
+                                .or_insert_with(|| serde_json::json!(objective));
+                        }
+                        p
                     } else {
                         let mut p = serde_json::json!({
                             "name": name.clone().unwrap_or_else(|| "sbx-default".to_string()),
@@ -1359,6 +1389,8 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                             "memoryGib": memory_gib,
                             "diskGib": disk_gib,
                             "gpuCount": gpu_count,
+                            "placement": placement,
+                            "objective": objective,
                         });
                         if let Some(img) = image {
                             p["image"] = serde_json::json!(img);
@@ -1407,8 +1439,26 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             match action {
                 TrainAction::List => client.list_training_jobs().await?,
                 TrainAction::Get { job_id } => client.get_training_job(job_id).await?,
-                TrainAction::Submit { spec } => {
-                    let payload = load_json_arg(spec)?;
+                TrainAction::Submit {
+                    spec,
+                    zone,
+                    regions,
+                    cloud,
+                    objective,
+                } => {
+                    let mut placement = serde_json::json!({
+                        "zone": zone,
+                        "cloud": cloud,
+                    });
+                    if !regions.is_empty() {
+                        placement["regions"] = serde_json::json!(regions);
+                    }
+                    let mut payload = load_json_arg(spec)?;
+                    if let Some(obj) = payload.as_object_mut() {
+                        obj.entry("placement").or_insert(placement);
+                        obj.entry("objective")
+                            .or_insert_with(|| serde_json::json!(objective));
+                    }
                     client.submit_training_job(&payload, idem_key).await?
                 }
                 TrainAction::Pause { job_id, reason } => {
@@ -1499,19 +1549,71 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             match action {
                 ComputeAction::Skus => client.list_compute_skus().await?,
                 ComputeAction::List => client.list_compute_instances().await?,
+                ComputeAction::Availability {
+                    sku,
+                    zone,
+                    regions,
+                    cloud,
+                    objective,
+                    workload_kind,
+                    units,
+                    gpus,
+                    vcpus,
+                    no_spot,
+                    sovereign_p0b,
+                    max_rtt_ms,
+                } => {
+                    let mut query: Vec<(String, String)> = vec![
+                        ("sku_id".to_string(), sku.clone()),
+                        ("placement_zone".to_string(), zone.clone()),
+                        ("cloud".to_string(), cloud.clone()),
+                        ("objective".to_string(), objective.clone()),
+                        ("workload_kind".to_string(), workload_kind.clone()),
+                        ("units_requested".to_string(), units.to_string()),
+                        ("allow_spot".to_string(), (!*no_spot).to_string()),
+                        ("sovereign_p0b".to_string(), sovereign_p0b.to_string()),
+                    ];
+                    if !regions.is_empty() {
+                        query.push(("regions".to_string(), regions.join(",")));
+                    }
+                    if let Some(g) = gpus {
+                        query.push(("gpus_per_unit".to_string(), g.to_string()));
+                    }
+                    if let Some(v) = vcpus {
+                        query.push(("vcpus_per_unit".to_string(), v.to_string()));
+                    }
+                    if let Some(rtt) = max_rtt_ms {
+                        query.push(("max_rtt_ms".to_string(), rtt.to_string()));
+                    }
+                    client.compute_availability(&query).await?
+                }
                 ComputeAction::Launch {
                     sku,
                     name,
                     gpus,
+                    zone,
                     region,
+                    cloud,
+                    objective,
                     ssh_public_key,
                 } => {
+                    let mut placement = serde_json::json!({
+                        "zone": zone,
+                        "cloud": cloud,
+                    });
+                    if let Some(reg) = region {
+                        placement["regions"] = serde_json::json!([reg]);
+                    }
                     let mut payload = serde_json::json!({
                         "name": name.clone().unwrap_or_else(|| format!("od-{sku}")),
                         "skuId": sku,
                         "gpuCount": gpus,
-                        "region": region,
+                        "placement": placement,
+                        "objective": objective,
                     });
+                    if let Some(reg) = region {
+                        payload["region"] = serde_json::json!(reg);
+                    }
                     if let Some(key) = ssh_public_key {
                         payload["sshPublicKey"] = serde_json::json!(key);
                     }
@@ -1519,6 +1621,66 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 }
                 ComputeAction::Terminate { allocation_id } => {
                     client.terminate_compute_instance(allocation_id).await?
+                }
+            }
+        }
+        Commands::Scheduler { action } => {
+            let client = build_client(&cli, &stored)?;
+            match action {
+                SchedulerAction::Quote {
+                    sku,
+                    workload_kind,
+                    units,
+                    gpus,
+                    vcpus,
+                    zone,
+                    regions,
+                    zone_pin,
+                    cloud,
+                    objective,
+                    runtime_hours,
+                    deadline_hours,
+                    max_attempts,
+                    max_hourly_price_usd,
+                    max_rtt_ms,
+                    no_spot,
+                    sovereign_p0b,
+                    no_explain,
+                } => {
+                    let mut placement = serde_json::json!({
+                        "zone": zone,
+                        "cloud": cloud,
+                    });
+                    if !regions.is_empty() {
+                        placement["regions"] = serde_json::json!(regions);
+                    }
+                    if let Some(pin) = zone_pin {
+                        placement["zone_pin"] = serde_json::json!(pin);
+                    }
+                    let mut payload = serde_json::json!({
+                        "sku_id": sku,
+                        "workload_kind": workload_kind,
+                        "units_requested": units,
+                        "gpus_per_unit": gpus,
+                        "vcpus_per_unit": vcpus,
+                        "estimated_runtime_hours": runtime_hours,
+                        "max_attempts": max_attempts,
+                        "placement": placement,
+                        "objective": objective,
+                        "allow_spot": !*no_spot,
+                        "sovereign_p0b": sovereign_p0b,
+                        "explain": !*no_explain,
+                    });
+                    if let Some(dl) = deadline_hours {
+                        payload["completion_deadline_hours"] = serde_json::json!(dl);
+                    }
+                    if let Some(price) = max_hourly_price_usd {
+                        payload["max_hourly_price_usd"] = serde_json::json!(price);
+                    }
+                    if let Some(rtt) = max_rtt_ms {
+                        payload["max_rtt_ms"] = serde_json::json!(rtt);
+                    }
+                    client.scheduler_quote(&payload).await?
                 }
             }
         }

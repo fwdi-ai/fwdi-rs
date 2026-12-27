@@ -93,6 +93,8 @@ mod tests {
         let names: Vec<&str> = commands.iter().filter_map(|c| c["name"].as_str()).collect();
         assert!(names.contains(&"auth"));
         assert!(names.contains(&"clusters"));
+        assert!(names.contains(&"compute"));
+        assert!(names.contains(&"scheduler"));
         assert!(names.contains(&"inference"));
         assert!(names.contains(&"service-accounts"));
         assert!(!names.contains(&"_cli-schema"));
