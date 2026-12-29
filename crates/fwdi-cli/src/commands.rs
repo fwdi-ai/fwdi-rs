@@ -178,22 +178,39 @@ pub enum Commands {
         #[command(subcommand)]
         action: BenchAction,
     },
-    /// Send an authenticated request directly to any Forward Intelligence API endpoint
+    /// Call any public or partner operation in the Forward Intelligence contract by operationId or HTTP path
     Api {
+        /// List available contract operations (filter optionally with --area)
+        #[arg(long, default_value_t = false)]
+        list: bool,
+        /// Filter `--list` by functional area (e.g. clusters, agents, model_factory, compute, secops)
+        #[arg(long)]
+        area: Option<String>,
+        /// Describe one operation's inputs, required scopes, human-only flag, and host
+        #[arg(long)]
+        describe: Option<String>,
         /// Target Forward host: grid (default), api, or auth
         #[arg(long, default_value = "grid", value_parser = ["grid", "bff", "api", "inference", "auth", "identity"])]
         host: String,
-        /// HTTP method: GET, POST, PUT, PATCH, or DELETE
+        /// HTTP method when calling a raw path: GET, POST, PUT, PATCH, or DELETE
         #[arg(long, short = 'X', default_value = "GET")]
         method: String,
-        /// Relative API path starting with '/' (e.g. /v1/clusters)
-        path: String,
+        /// Path parameter key=value for operationId invocation (repeatable)
+        #[arg(long = "param", short = 'p')]
+        params: Vec<String>,
         /// Query parameter key=value (repeatable)
         #[arg(long = "query", short = 'q')]
         query: Vec<String>,
-        /// JSON request body (inline JSON object or path to a JSON file)
+        /// JSON request body (inline JSON object or @path/to/file.json)
         #[arg(long, short = 'd')]
         data: Option<String>,
+        /// Confirm mutating/destructive operations without interactive prompt
+        #[arg(long, short = 'y', default_value_t = false)]
+        yes: bool,
+        /// Operation ID (e.g. listClusterAddons), HTTP method, or path starting with '/'
+        target: Option<String>,
+        /// Optional second positional argument when invoking `fwdi api GET /v1/...`
+        path_arg: Option<String>,
     },
     /// Authenticate your CLI profile (shortcut for `fwdi auth login`)
     Login {
@@ -213,6 +230,9 @@ pub enum Commands {
         timeout: u64,
         #[arg(long)]
         scope: Option<String>,
+        /// Use RFC 8628 Device Authorization Flow for remote/SSH machines without a local browser
+        #[arg(long, default_value_t = false)]
+        device: bool,
     },
     /// Inspect Forward Intelligence platform status
     Status {
@@ -370,6 +390,14 @@ pub enum AuthAction {
         /// Optional space-separated OAuth scopes for --browser login
         #[arg(long)]
         scope: Option<String>,
+        /// Use RFC 8628 Device Authorization Flow for remote/SSH machines without a local browser
+        #[arg(long, default_value_t = false)]
+        device: bool,
+    },
+    /// Switch active organization on the current profile without re-authenticating
+    SwitchOrg {
+        /// Organization ID to bind as the active default
+        org_id: String,
     },
     Status,
     Whoami,
@@ -1036,7 +1064,7 @@ pub enum ClusterMaintenanceWindowsAction {
     },
     Create {
         cluster_id: String,
-        #[arg(long = "org-id")]
+        #[arg(long = "approved-org-id", visible_alias = "company-org-id")]
         approved_org_id: String,
         #[arg(long = "action", required = true)]
         allowed_actions: Vec<String>,

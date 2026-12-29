@@ -189,3 +189,140 @@ fn try_open_browser(url: &str) {
         .args(["/C", "start", "", url])
         .spawn();
 }
+
+/// Execute RFC 8628 OAuth 2.0 Device Authorization Grant for headless/SSH machines without a local browser.
+pub async fn run_device_code_login(
+    auth_url: &str,
+    scope: Option<&str>,
+    resource: Option<&str>,
+    timeout_secs: u64,
+) -> Result<BrowserLoginResult, ClientError> {
+    let base = auth_url.trim_end_matches('/');
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent(concat!("fwdi-cli/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+
+    let discovery_url = format!("{base}/.well-known/openid-configuration");
+    let discovery: serde_json::Value = http
+        .get(&discovery_url)
+        .send()
+        .await?
+        .json()
+        .await
+        .map_err(|e| {
+            ClientError::Config(format!(
+                "Failed reading OIDC discovery at {discovery_url}: {e}"
+            ))
+        })?;
+
+    let device_endpoint = discovery
+        .get("device_authorization_endpoint")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            ClientError::Config(format!(
+                "Identity server at {base} does not advertise `device_authorization_endpoint` yet. Use `fwdi auth login --browser` locally or service-account credentials (`--client-id` + `--client-secret` / `--oidc-provider`) on remote machines."
+            ))
+        })?
+        .to_string();
+    let token_endpoint = discovery
+        .get("token_endpoint")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{base}/v1/oauth/token"));
+
+    let mut form = vec![("client_id", "fwdi-cli".to_string())];
+    if let Some(sc) = scope.map(str::trim).filter(|s| !s.is_empty()) {
+        form.push(("scope", sc.to_string()));
+    }
+    if let Some(res) = resource.map(str::trim).filter(|s| !s.is_empty()) {
+        form.push(("resource", res.to_string()));
+    }
+
+    let dev_resp: serde_json::Value = http
+        .post(&device_endpoint)
+        .form(&form)
+        .send()
+        .await?
+        .json()
+        .await
+        .map_err(|e| ClientError::Config(format!("Invalid device authorization response: {e}")))?;
+
+    let device_code = dev_resp
+        .get("device_code")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ClientError::Config("Device endpoint omitted device_code".to_string()))?
+        .to_string();
+    let user_code = dev_resp
+        .get("user_code")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let verify_uri = dev_resp
+        .get("verification_uri_complete")
+        .or_else(|| dev_resp.get("verification_uri"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(base);
+    let mut interval = dev_resp
+        .get("interval")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(5)
+        .max(1);
+
+    eprintln!("To authenticate on another device, visit:\n  {verify_uri}\nEnter code: {user_code}");
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs.max(15));
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(ClientError::Timeout(format!(
+                "Device code sign-in timed out after {timeout_secs}s."
+            )));
+        }
+        tokio::time::sleep(Duration::from_secs(interval)).await;
+        let poll = http
+            .post(&token_endpoint)
+            .form(&[
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ("device_code", device_code.as_str()),
+                ("client_id", "fwdi-cli"),
+            ])
+            .send()
+            .await?;
+        let status = poll.status();
+        let body: serde_json::Value = poll.json().await.unwrap_or_else(|_| serde_json::json!({}));
+        if status.is_success() {
+            let token: OAuthTokenResponse = serde_json::from_value(body)?;
+            return Ok(BrowserLoginResult {
+                client_id: "fwdi-cli".to_string(),
+                redirect_uri: verify_uri.to_string(),
+                token,
+            });
+        }
+        match body.get("error").and_then(|v| v.as_str()).unwrap_or("") {
+            "authorization_pending" => continue,
+            "slow_down" => {
+                interval += 5;
+                continue;
+            }
+            "expired_token" => {
+                return Err(ClientError::Timeout(
+                    "Device authorization code expired before approval.".to_string(),
+                ));
+            }
+            "access_denied" => {
+                return Err(ClientError::Config(
+                    "Device authorization request was denied by user.".to_string(),
+                ));
+            }
+            other => {
+                return Err(ClientError::Config(format!(
+                    "Device authorization failed ({}): {}",
+                    status.as_u16(),
+                    other
+                )));
+            }
+        }
+    }
+}

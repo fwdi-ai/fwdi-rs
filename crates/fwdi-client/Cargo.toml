@@ -1,12 +1,43 @@
 [package]
 name = "fwdi-client"
-description = "Official Rust SDK for Forward Intelligence (api.fwdi.ai & bff.fwdi.ai)"
+description = "Official Rust SDK for Forward Intelligence (api.fwdi.ai, bff.fwdi.ai & auth.fwdi.ai)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
+
+[features]
+default = ["full"]
+full = [
+    "area-agents",
+    "area-clusters",
+    "area-compute",
+    "area-deployments",
+    "area-files-batch",
+    "area-identity",
+    "area-inference",
+    "area-marketplace",
+    "area-model-factory",
+    "area-reservations",
+    "area-sandboxes",
+    "area-secops",
+    "area-workspace",
+]
+area-agents = []
+area-clusters = []
+area-compute = []
+area-deployments = []
+area-files-batch = []
+area-identity = []
+area-inference = []
+area-marketplace = []
+area-model-factory = []
+area-reservations = []
+area-sandboxes = []
+area-secops = []
+area-workspace = []
 
 [dependencies]
 base64.workspace = true

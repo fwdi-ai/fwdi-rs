@@ -1,0 +1,5915 @@
+schemaVersion: 1
+contractVersion: 1.0.0-alpha.1
+contractSha256: 51aaedc96c80ac0d5689abd3dcba949e1e853d29c8ad79e1b6c90edb11492e02
+totalCommands: 442
+nativeCommands: 161
+mappedCommands: 281
+optionPatches: 51
+commands:
+- command: agent cancel
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: agent cancel
+- command: agent catalog
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: agent catalog
+- command: agent corrections promote
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/corrections/{correction_id}/promote
+  host: grid
+  operation_id: promoteGridCorrection
+  tool: ''
+  path_params:
+  - correction_id
+  options:
+  - --file
+  confirm: false
+  summary: Promote Grid Correction
+- command: agent estimate
+  kind: native
+  area: Agents & templates
+  options:
+  - --goal
+  - --history-length
+  - --tier-policy
+  - --tool
+  addedOptions: []
+  replaces: agent estimate
+- command: agent receipt
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: agent receipt
+- command: agent resume
+  kind: native
+  area: Agents & templates
+  options:
+  - --decision
+  - --note
+  addedOptions: []
+  replaces: agent resume
+- command: agent run
+  kind: native
+  area: Agents & templates
+  options:
+  - --agent-id
+  - --context-json
+  - --deadline-seconds
+  - --follow
+  - --goal
+  - --grounding
+  - --input
+  - --latency-class
+  - --max-acu
+  - --poll-interval
+  - --timeout
+  - --tool
+  addedOptions:
+  - --deadline-seconds
+  - --follow
+  - --input
+  - --poll-interval
+  - --timeout
+  replaces: agent run
+- command: agent runs get
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: agent runs get
+- command: agent runs list
+  kind: native
+  area: Agents & templates
+  options:
+  - --limit
+  addedOptions: []
+  replaces: agent runs list
+- command: agent runs lookup
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/agents/runs/by-idempotency/{idempotency_key}
+  host: grid
+  operation_id: getAgentRunByIdempotencyKey
+  tool: ''
+  path_params:
+  - idempotency_key
+  options: []
+  confirm: false
+  summary: Get Agent Run By Idempotency
+- command: agent status
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: agent status
+- command: agent traces correct
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/traces/{trace_id}/correct
+  host: grid
+  operation_id: proposeGridCorrectionFromTrace
+  tool: ''
+  path_params:
+  - trace_id
+  options:
+  - --critique
+  - --expect-blocked
+  - --expected
+  confirm: false
+  summary: Propose Grid Correction From Trace
+- command: agent traces list
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/agents/traces
+  host: grid
+  operation_id: listGridAgentTraces
+  tool: ''
+  path_params: []
+  options:
+  - --artifact-id
+  - --artifact-kind
+  confirm: false
+  summary: List Grid Agent Traces
+- command: apps approvals
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: apps approvals
+- command: apps channels cron-toggle
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/apps/{slug}/channels/cron/toggle
+  host: grid
+  operation_id: toggleGridCronChannel
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --pause
+  - --resume
+  confirm: false
+  summary: Toggle Grid Cron Channel
+- command: apps channels delete
+  kind: api_op
+  area: Agents & templates
+  method: DELETE
+  path: /v1/agents/apps/{slug}/channels/{channel_type}
+  host: grid
+  operation_id: deleteGridAppChannel
+  tool: ''
+  path_params:
+  - slug
+  - channel_type
+  options: []
+  confirm: true
+  summary: Delete Grid App Channel
+- command: apps channels list
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/agents/apps/{slug}/channels
+  host: grid
+  operation_id: listGridAppChannels
+  tool: ''
+  path_params:
+  - slug
+  options: []
+  confirm: false
+  summary: List Grid App Channels
+- command: apps channels set
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/apps/{slug}/channels
+  host: grid
+  operation_id: upsertGridAppChannel
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --config
+  - --disabled
+  - --type
+  confirm: false
+  summary: Upsert Grid App Channel
+- command: apps create
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/apps
+  host: grid
+  operation_id: createGridHostedApp
+  tool: ''
+  path_params: []
+  options:
+  - --description
+  - --file
+  - --flow-id
+  - --name
+  - --slug
+  confirm: false
+  summary: Create Grid Hosted App
+- command: apps decide
+  kind: native
+  area: Agents & templates
+  options:
+  - --decision
+  - --note
+  addedOptions: []
+  replaces: apps decide
+- command: apps embed get
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /embed/apps/{slug}
+  host: grid
+  operation_id: ''
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --embed-token
+  - --origin
+  confirm: false
+  summary: Execute `GET /embed/apps/{slug}`.
+- command: apps embed run
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /embed/apps/{slug}/run
+  host: grid
+  operation_id: ''
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --embed-token
+  - --origin
+  - --prompt
+  confirm: false
+  summary: Execute `POST /embed/apps/{slug}/run`.
+- command: apps embed status
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /embed/apps/{slug}/status
+  host: grid
+  operation_id: ''
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --embed-token
+  - --origin
+  confirm: false
+  summary: Execute `GET /embed/apps/{slug}/status`.
+- command: apps get
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: apps get
+- command: apps guest-hitl decide
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /guest-hitl/{token}/decide
+  host: grid
+  operation_id: ''
+  tool: ''
+  path_params:
+  - token
+  options:
+  - --decision
+  - --note
+  confirm: false
+  summary: Execute `POST /guest-hitl/{token}/decide`.
+- command: apps guest-hitl mint
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/apps/{slug}/guest-hitl-links
+  host: grid
+  operation_id: mintGridGuestHitlLink
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --approval-id
+  - --reviewer-email
+  - --ttl-seconds
+  confirm: false
+  summary: Mint Grid Guest Hitl Link
+- command: apps list
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: apps list
+- command: apps mcp
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/apps/{slug}/mcp
+  host: grid
+  operation_id: mcpStreamableHttp
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --method
+  - --params
+  confirm: false
+  summary: Grid Mcp Streamable Http
+- command: apps rollback
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/flows/{flow_id}/rollback/{target_version}
+  host: grid
+  operation_id: rollbackGridFlowVersion
+  tool: ''
+  path_params:
+  - flow_id
+  - target_version
+  options:
+  - --artifact-kind
+  - --target-version
+  confirm: true
+  summary: Rollback Grid Flow Version
+- command: apps run
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/apps/{slug}/run
+  host: grid
+  operation_id: runGridHostedApp
+  tool: ''
+  path_params:
+  - slug
+  options:
+  - --prompt
+  - --requested-tool
+  - --require-approval
+  - --thread-id
+  confirm: false
+  summary: Run Grid Hosted App
+- command: apps versions
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/agents/flows/{flow_id}/versions
+  host: grid
+  operation_id: listGridFlowVersions
+  tool: ''
+  path_params:
+  - flow_id
+  options:
+  - --artifact-kind
+  confirm: false
+  summary: List Grid Flow Versions
+- command: architect build
+  kind: native
+  area: Agents & templates
+  options:
+  - --build-mode
+  - --file
+  - --persona-id
+  - --prompt
+  - --spec
+  addedOptions:
+  - --build-mode
+  - --file
+  - --persona-id
+  - --prompt
+  replaces: architect build
+- command: architect insights
+  kind: native
+  area: Agents & templates
+  options:
+  - --demo
+  addedOptions:
+  - --demo
+  replaces: architect insights
+- command: architect plan
+  kind: native
+  area: Agents & templates
+  options:
+  - --build-mode
+  - --file
+  - --language
+  - --persona-id
+  - --prompt
+  - --spec
+  addedOptions:
+  - --build-mode
+  - --file
+  - --language
+  - --persona-id
+  - --prompt
+  replaces: architect plan
+- command: architect workspace
+  kind: native
+  area: Agents & templates
+  options:
+  - --demo
+  - --persona-id
+  addedOptions:
+  - --demo
+  - --persona-id
+  replaces: architect workspace
+- command: audit disable
+  kind: api_op
+  area: Workspace & audit
+  method: PUT
+  path: /v1/audit/config
+  host: grid
+  operation_id: updateOrgAuditLogConfig
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Update Org Audit Config
+- command: audit enable
+  kind: api_op
+  area: Workspace & audit
+  method: PUT
+  path: /v1/audit/config
+  host: grid
+  operation_id: updateOrgAuditLogConfig
+  tool: ''
+  path_params: []
+  options:
+  - --categories
+  - --flush-interval-seconds
+  - --retention-days
+  confirm: false
+  summary: Update Org Audit Config
+- command: audit events
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/audit/events
+  host: grid
+  operation_id: queryOrgAuditLogEvents
+  tool: ''
+  path_params: []
+  options:
+  - --actor
+  - --category
+  - --cursor
+  - --event-action
+  - --export-format
+  - --limit
+  - --out
+  - --resource-id
+  - --resource-type
+  - --service
+  - --since
+  - --until
+  confirm: false
+  summary: Query Org Audit Events
+- command: audit export
+  kind: native
+  area: Workspace & audit
+  options:
+  - --export-format
+  - --out
+  addedOptions: []
+  replaces: audit export
+- command: audit sinks create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/audit/sinks
+  host: grid
+  operation_id: createOrgAuditLogSink
+  tool: ''
+  path_params: []
+  options:
+  - --auth-mode
+  - --bucket
+  - --name
+  - --prefix
+  - --region
+  - --role-arn
+  - --secret-ref
+  - --type
+  - --url
+  - --wif-audience
+  - --wif-service-account
+  confirm: false
+  summary: Create Org Audit Sink
+- command: audit sinks delete
+  kind: api_op
+  area: Workspace & audit
+  method: DELETE
+  path: /v1/audit/sinks/{sink_id}
+  host: grid
+  operation_id: deleteOrgAuditLogSink
+  tool: ''
+  path_params:
+  - sink_id
+  options: []
+  confirm: true
+  summary: Delete Org Audit Sink
+- command: audit sinks flush
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/audit/sinks/flush
+  host: grid
+  operation_id: flushOrgAuditLogSinks
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Flush Org Audit Sinks
+- command: audit sinks list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/audit/sinks
+  host: grid
+  operation_id: listOrgAuditLogSinks
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Org Audit Sinks
+- command: audit sinks verify
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/audit/sinks/{sink_id}/verify
+  host: grid
+  operation_id: verifyOrgAuditLogSink
+  tool: ''
+  path_params:
+  - sink_id
+  options: []
+  confirm: false
+  summary: Verify Org Audit Sink
+- command: audit status
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/audit/config
+  host: grid
+  operation_id: getOrgAuditLogConfig
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Get Org Audit Config
+- command: auth login
+  kind: native
+  area: Service accounts & sign-in
+  options:
+  - --auth-url
+  - --browser
+  - --client-id
+  - --client-secret
+  - --device
+  - --grid-token
+  - --grid-url
+  - --key
+  - --no-browser
+  - --oidc-provider
+  - --org-id
+  - --scope
+  - --timeout
+  - --url
+  addedOptions:
+  - --auth-url
+  - --grid-token
+  - --grid-url
+  - --org-id
+  - --url
+  replaces: auth login
+- command: auth logout
+  kind: native
+  area: Service accounts & sign-in
+  options:
+  - --profile
+  addedOptions:
+  - --profile
+  replaces: auth logout
+- command: auth status
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: auth status
+- command: auth whoami
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: auth whoami
+- command: batch cancel
+  kind: native
+  area: Files & batch
+  options: []
+  addedOptions: []
+  replaces: batch cancel
+- command: batch get
+  kind: native
+  area: Files & batch
+  options: []
+  addedOptions: []
+  replaces: batch get
+- command: batch list
+  kind: native
+  area: Files & batch
+  options: []
+  addedOptions: []
+  replaces: batch list
+- command: batch submit
+  kind: native
+  area: Files & batch
+  options:
+  - --completion-window
+  - --endpoint
+  - --follow
+  - --input-file
+  - --max-polls
+  - --poll-interval
+  - --timeout
+  addedOptions:
+  - --poll-interval
+  - --timeout
+  replaces: batch submit
+- command: batch wait
+  kind: native
+  area: Files & batch
+  options:
+  - --max-polls
+  - --poll-interval
+  - --timeout
+  addedOptions:
+  - --poll-interval
+  - --timeout
+  replaces: batch wait
+- command: capabilities
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/access-control/entitlements/summary
+  host: grid
+  operation_id: getEntitlementsSummary
+  tool: ''
+  path_params: []
+  options:
+  - --offline
+  - --scorecard
+  confirm: false
+  summary: Get Self Entitlement Summary
+- command: clusters access companies add-member
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/access/approvals/{approval_id}/members
+  host: grid
+  operation_id: assignClusterApprovalMember
+  tool: ''
+  path_params:
+  - cluster_id
+  - approval_id
+  options:
+  - --email
+  - --name
+  - --principal-type
+  - --user-id
+  confirm: false
+  summary: Assign Cluster Approval Member Route
+- command: clusters access companies approve
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/access/approvals
+  host: grid
+  operation_id: grantClusterCompanyApproval
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --acknowledge-shell-data-access
+  - --allow-service-accounts
+  - --expires-at
+  - --level
+  - --namespace
+  - --org-id
+  - --scope
+  confirm: true
+  summary: Grant Cluster Company Approval Route
+- command: clusters access companies list
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/access/approvals
+  host: grid
+  operation_id: listClusterCompanyApprovals
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --include-inactive
+  confirm: false
+  summary: List Cluster Company Approvals Route
+- command: clusters access companies remove-member
+  kind: api_op
+  area: Clusters
+  method: DELETE
+  path: /v1/clusters/{cluster_id}/access/approvals/{approval_id}/members/{member_user_id}
+  host: grid
+  operation_id: removeClusterApprovalMember
+  tool: ''
+  path_params:
+  - cluster_id
+  - approval_id
+  - member_user_id
+  options: []
+  confirm: true
+  summary: Remove Cluster Approval Member Route
+- command: clusters access companies revoke
+  kind: api_op
+  area: Clusters
+  method: DELETE
+  path: /v1/clusters/{cluster_id}/access/approvals/{approval_id}
+  host: grid
+  operation_id: revokeClusterCompanyApproval
+  tool: ''
+  path_params:
+  - cluster_id
+  - approval_id
+  options:
+  - --reason
+  confirm: true
+  summary: Revoke Cluster Company Approval Route
+- command: clusters access invite
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/access/delegations
+  host: grid
+  operation_id: createClusterAccessDelegation
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --apply
+  - --child-delegation-envelope
+  - --child-org-id
+  - --dry-run
+  - --kubeconfig
+  - --namespace
+  - --offline-break-glass
+  - --role
+  - --state-dir
+  - --subject
+  - --subject-kind
+  - --tier
+  confirm: false
+  summary: Create Cluster Access Delegation
+- command: clusters access list
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/access/delegations
+  host: grid
+  operation_id: listClusterAccessDelegations
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --child-org-id
+  - --include-revoked
+  - --namespace
+  - --offline-break-glass
+  - --state-dir
+  confirm: false
+  summary: List Cluster Access Delegations
+- command: clusters access revoke
+  kind: api_op
+  area: Clusters
+  method: DELETE
+  path: /v1/clusters/{cluster_id}/access/delegations/{delegation_id}
+  host: grid
+  operation_id: deleteClusterAccessDelegation
+  tool: ''
+  path_params:
+  - cluster_id
+  - delegation_id
+  options:
+  - --apply
+  - --child-org-id
+  - --kubeconfig
+  - --offline-break-glass
+  - --state-dir
+  confirm: true
+  summary: Delete Cluster Access Delegation
+- command: clusters access viewers grant
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/observability/grafana/viewers/{viewer_id}
+  host: grid
+  operation_id: addViewer
+  tool: ''
+  path_params:
+  - cluster_id
+  - viewer_id
+  options: []
+  confirm: false
+  summary: Add Viewer
+- command: clusters access viewers list
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/observability/grafana/viewers
+  host: grid
+  operation_id: listViewers
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: List Viewers
+- command: clusters access viewers members
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/observability/grafana/viewers
+  host: grid
+  operation_id: listViewers
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: List Viewers
+- command: clusters access viewers revoke
+  kind: api_op
+  area: Clusters
+  method: DELETE
+  path: /v1/clusters/{cluster_id}/observability/grafana/viewers/{viewer_id}
+  host: grid
+  operation_id: removeViewer
+  tool: ''
+  path_params:
+  - cluster_id
+  - viewer_id
+  options: []
+  confirm: true
+  summary: Remove Viewer
+- command: clusters action-authority
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters action-authority
+- command: clusters addons disable
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/addons/{addon_id}:disable
+  host: grid
+  operation_id: disableClusterAddon
+  tool: ''
+  path_params:
+  - cluster_id
+  - addon_id
+  options:
+  - --active-dependent-cr-count
+  - --allow-compatible-rollback
+  - --cluster
+  - --dry-run
+  - --follow
+  - --kubeconfig
+  - --poll-interval
+  - --set
+  - --target-version
+  - --timeout
+  - --values
+  - --version
+  confirm: false
+  summary: Disable Cluster Addon
+- command: clusters addons enable
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/addons/{addon_id}:enable
+  host: grid
+  operation_id: enableClusterAddon
+  tool: ''
+  path_params:
+  - cluster_id
+  - addon_id
+  options:
+  - --active-dependent-cr-count
+  - --allow-compatible-rollback
+  - --cluster
+  - --dry-run
+  - --follow
+  - --kubeconfig
+  - --poll-interval
+  - --set
+  - --target-version
+  - --timeout
+  - --values
+  - --version
+  confirm: false
+  summary: Enable Cluster Addon
+- command: clusters addons list
+  kind: native
+  area: Clusters
+  options:
+  - --cluster
+  addedOptions:
+  - --cluster
+  replaces: clusters addons list
+- command: clusters addons preview
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/addons/{addon_id}:preview
+  host: grid
+  operation_id: previewClusterAddon
+  tool: ''
+  path_params:
+  - cluster_id
+  - addon_id
+  options:
+  - --active-dependent-cr-count
+  - --allow-compatible-rollback
+  - --cluster
+  - --dry-run
+  - --follow
+  - --kubeconfig
+  - --poll-interval
+  - --set
+  - --target-version
+  - --timeout
+  - --values
+  - --version
+  confirm: false
+  summary: Preview Cluster Addon
+- command: clusters addons rollback
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/addons/{addon_id}:rollback
+  host: grid
+  operation_id: rollbackClusterAddon
+  tool: ''
+  path_params:
+  - cluster_id
+  - addon_id
+  options:
+  - --active-dependent-cr-count
+  - --allow-compatible-rollback
+  - --cluster
+  - --dry-run
+  - --follow
+  - --kubeconfig
+  - --poll-interval
+  - --set
+  - --target-version
+  - --timeout
+  - --values
+  - --version
+  confirm: true
+  summary: Rollback Cluster Addon
+- command: clusters addons upgrade
+  kind: native
+  area: Clusters
+  options:
+  - --active-dependent-cr-count
+  - --allow-compatible-rollback
+  - --cluster
+  - --dry-run
+  - --follow
+  - --kubeconfig
+  - --poll-interval
+  - --set
+  - --spec
+  - --target-version
+  - --timeout
+  - --values
+  - --version
+  addedOptions:
+  - --active-dependent-cr-count
+  - --allow-compatible-rollback
+  - --cluster
+  - --dry-run
+  - --follow
+  - --kubeconfig
+  - --poll-interval
+  - --set
+  - --target-version
+  - --timeout
+  - --values
+  - --version
+  replaces: clusters addons upgrade
+- command: clusters approve-drain
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/hardware-faults/{incident_id}/approve-drain
+  host: grid
+  operation_id: approveClusterHardwareFaultDrain
+  tool: ''
+  path_params:
+  - cluster_id
+  - incident_id
+  options:
+  - --api-key
+  - --base-url
+  - --boot-id
+  - --grid-token
+  - --grid-url
+  - --org-id
+  - --profile
+  - --reason
+  confirm: true
+  summary: Approve Cluster Hardware Fault Drain
+- command: clusters audit-logs disable
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/audit-logs/config
+  host: grid
+  operation_id: updateAuditLogConfig
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: Update Audit Log Config
+- command: clusters audit-logs enable
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/audit-logs/config
+  host: grid
+  operation_id: updateAuditLogConfig
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --flush-interval-seconds
+  - --max-batch-bytes
+  - --no-query-ingest
+  - --profile
+  - --query-ingest
+  confirm: false
+  summary: Update Audit Log Config
+- command: clusters audit-logs events
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/audit-logs/events
+  host: grid
+  operation_id: queryAuditLogEvents
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --limit
+  - --min-status-code
+  - --namespace
+  - --out
+  - --resource
+  - --since
+  - --until
+  - --user
+  - --verb
+  confirm: false
+  summary: Query Audit Log Events
+- command: clusters audit-logs oidc-identity
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/audit-logs/oidc-identity
+  host: grid
+  operation_id: getAuditLogOidcIdentity
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --jwks-out
+  confirm: false
+  summary: Get Audit Log Oidc Identity
+- command: clusters audit-logs policy set
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/audit-logs/config
+  host: grid
+  operation_id: updateAuditLogConfig
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --profile
+  confirm: false
+  summary: Update Audit Log Config
+- command: clusters audit-logs sinks create
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/audit-logs/sinks
+  host: grid
+  operation_id: createAuditLogSink
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --auth-mode
+  - --bucket
+  - --name
+  - --prefix
+  - --region
+  - --role-arn
+  - --secret-ref
+  - --type
+  - --url
+  - --wif-audience
+  - --wif-service-account
+  confirm: false
+  summary: Create Audit Log Sink
+- command: clusters audit-logs sinks delete
+  kind: api_op
+  area: Clusters
+  method: DELETE
+  path: /v1/clusters/{cluster_id}/audit-logs/sinks/{sink_id}
+  host: grid
+  operation_id: deleteAuditLogSink
+  tool: ''
+  path_params:
+  - cluster_id
+  - sink_id
+  options: []
+  confirm: true
+  summary: Delete Audit Log Sink
+- command: clusters audit-logs sinks list
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/audit-logs/sinks
+  host: grid
+  operation_id: listAuditLogSinks
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: List Audit Log Sinks
+- command: clusters audit-logs sinks verify
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/audit-logs/sinks/{sink_id}/verify
+  host: grid
+  operation_id: verifyAuditLogSink
+  tool: ''
+  path_params:
+  - cluster_id
+  - sink_id
+  options: []
+  confirm: false
+  summary: Verify Audit Log Sink
+- command: clusters audit-logs status
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/audit-logs/config
+  host: grid
+  operation_id: getAuditLogConfig
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: Get Audit Log Config
+- command: clusters auth-oidc
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_auth_oidc
+  path_params: []
+  options:
+  - --client-id
+  - --client-secret-env
+  - --import-kubeconfig
+  - --import-token-file
+  - --issuer
+  - --no-browser
+  - --resource
+  - --state-dir
+  - --timeout
+  confirm: false
+  summary: Run native `clusters auth-oidc` workflow.
+- command: clusters compute-nodes update
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/compute-nodes
+  host: grid
+  operation_id: assignClusterComputeNodes
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --capacity-type
+  - --confirm
+  - --cpu-arch
+  - --cpu-machine-type
+  - --cpu-nodes
+  - --kwok-nodes
+  - --physical-gpu-spot-nodes
+  - --simulated-accelerator
+  - --simulated-gpus-per-cpu-node
+  - --simulated-gpus-per-kwok-node
+  - --spec-file
+  confirm: false
+  summary: Assign Cluster Compute Nodes Route
+- command: clusters connect
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/kubeconfig
+  host: grid
+  operation_id: getDedicatedVclusterKubeconfig
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --api-server
+  - --api-vip
+  - --auth-mode
+  - --bastion
+  - --bastion-user
+  - --ca-data
+  - --ca-file
+  - --impersonate-group
+  - --impersonate-user
+  - --local-port
+  - --merge-kubeconfig
+  - --namespace
+  - --oidc-client-id
+  - --oidc-client-secret-env
+  - --oidc-issuer
+  - --oidc-resource
+  - --out
+  - --state-dir
+  - --tls-server-name
+  - --use-context
+  confirm: false
+  summary: Get Dedicated Vcluster Kubeconfig Route
+- command: clusters connection-info
+  kind: native
+  area: Clusters
+  options:
+  - --for
+  - --owner-org-id
+  addedOptions:
+  - --for
+  - --owner-org-id
+  replaces: clusters connection-info
+- command: clusters create
+  kind: native
+  area: Clusters
+  options:
+  - --accelerator-type
+  - --contract-id
+  - --gpu
+  - --gpus
+  - --isolation-tier
+  - --lustre-capacity-gib
+  - --lustre-enabled
+  - --lustre-gib
+  - --name
+  - --region
+  - --reservation
+  - --reservation-name
+  - --spec
+  - --spec-file
+  - --storage-tier
+  - --term-months
+  - --xpu-count
+  addedOptions:
+  - --accelerator-type
+  - --isolation-tier
+  - --lustre-capacity-gib
+  - --lustre-enabled
+  - --spec-file
+  - --xpu-count
+  replaces: clusters create
+- command: clusters delete
+  kind: native
+  area: Clusters
+  options:
+  - --confirm
+  - --yes
+  addedOptions:
+  - --confirm
+  replaces: clusters delete
+- command: clusters disconnect
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_disconnect
+  path_params: []
+  options:
+  - --kubeconfig-dir
+  - --merged-kubeconfig
+  - --purge-credentials
+  - --state-dir
+  confirm: false
+  summary: Run native `clusters disconnect` workflow.
+- command: clusters doctor
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}
+  host: grid
+  operation_id: getCluster
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --kubeconfig
+  - --kubeconfig-dir
+  - --live
+  - --local-only
+  - --state-dir
+  confirm: false
+  summary: Get Cluster
+- command: clusters events
+  kind: native
+  area: Clusters
+  options:
+  - --kubeconfig
+  - --live
+  - --namespace
+  addedOptions:
+  - --kubeconfig
+  - --live
+  - --namespace
+  replaces: clusters events
+- command: clusters exec-credential
+  kind: exec_credential
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: exec_credential
+  path_params: []
+  options:
+  - --state-dir
+  confirm: false
+  summary: Run native `clusters exec-credential` workflow.
+- command: clusters explain
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_explain
+  path_params: []
+  options: []
+  confirm: false
+  summary: Run native `clusters explain` workflow.
+- command: clusters firewall update
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/firewall
+  host: grid
+  operation_id: updateClusterKubectlFirewall2
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --acknowledge-risk
+  - --cidr
+  - --public-access
+  confirm: false
+  summary: Update Cluster Kubectl Firewall Route
+- command: clusters get
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters get
+- command: clusters grafana get
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters grafana get
+- command: clusters grafana set
+  kind: api_op
+  area: Clusters
+  method: PATCH
+  path: /v1/clusters/{cluster_id}/observability/grafana
+  host: grid
+  operation_id: updateObservability
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --public
+  confirm: false
+  summary: Update Observability
+- command: clusters hardware-faults
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/hardware-faults
+  host: grid
+  operation_id: listClusterHardwareFaults
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --api-key
+  - --base-url
+  - --grid-token
+  - --grid-url
+  - --limit
+  - --org-id
+  - --profile
+  - --status
+  confirm: false
+  summary: List Cluster Hardware Faults
+- command: clusters health
+  kind: native
+  area: Clusters
+  options:
+  - --kubeconfig
+  - --kubeconfig-dir
+  - --live
+  - --state-dir
+  addedOptions:
+  - --kubeconfig
+  - --kubeconfig-dir
+  - --live
+  - --state-dir
+  replaces: clusters health
+- command: clusters helm check
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_helm_check
+  path_params: []
+  options:
+  - --cluster
+  - --kubeconfig
+  - --namespace
+  - --node-access-level
+  - --require-approved-shape
+  - --strict
+  - --suggest-values
+  confirm: false
+  summary: Run native `clusters helm check` workflow.
+- command: clusters helm install
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_helm_install
+  path_params: []
+  options:
+  - --adapt
+  - --create-namespace
+  - --dry-run
+  - --kube-as-user
+  - --kube-context
+  - --kubeconfig
+  - --namespace
+  - --node-access-level
+  - --set
+  - --skip-server-dry-run
+  - --timeout
+  - --values
+  - --version
+  - --wait
+  confirm: false
+  summary: Run native `clusters helm install` workflow.
+- command: clusters helm post-renderer
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_helm_post_renderer
+  path_params: []
+  options:
+  - --audit-file
+  - --dry-run-diff
+  - --input
+  - --profile
+  confirm: false
+  summary: Run native `clusters helm post-renderer` workflow.
+- command: clusters helm preflight
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_helm_preflight
+  path_params: []
+  options:
+  - --cluster
+  - --kubeconfig
+  - --namespace
+  - --node-access-level
+  - --require-approved-shape
+  - --strict
+  - --suggest-values
+  confirm: false
+  summary: Run native `clusters helm preflight` workflow.
+- command: clusters helm upgrade
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_helm_upgrade
+  path_params: []
+  options:
+  - --adapt
+  - --create-namespace
+  - --dry-run
+  - --kube-as-user
+  - --kube-context
+  - --kubeconfig
+  - --namespace
+  - --node-access-level
+  - --set
+  - --skip-server-dry-run
+  - --timeout
+  - --values
+  - --version
+  - --wait
+  confirm: false
+  summary: Run native `clusters helm upgrade` workflow.
+- command: clusters kubeconfig
+  kind: native
+  area: Clusters
+  options:
+  - --auth-mode
+  - --out
+  addedOptions: []
+  replaces: clusters kubeconfig
+- command: clusters list
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters list
+- command: clusters logs
+  kind: native
+  area: Clusters
+  options:
+  - --limit
+  addedOptions: []
+  replaces: clusters logs
+- command: clusters maintenance approve
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/upgrade-paths
+  host: grid
+  operation_id: getClusterUpgradePaths
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --confirm
+  - --disruption-mode
+  - --target-k8s-version
+  - --target-vcluster-version
+  - --track
+  confirm: true
+  summary: Get Cluster Upgrade Paths Route
+- command: clusters maintenance list
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/upgrade-paths
+  host: grid
+  operation_id: getClusterUpgradePaths
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --disruption-mode
+  - --track
+  confirm: false
+  summary: Get Cluster Upgrade Paths Route
+- command: clusters maintenance reschedule
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/maintenance-policy
+  host: grid
+  operation_id: updateClusterMaintenancePolicy2
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --exclusion-scope
+  - --freeze-days
+  - --reason
+  - --recurrence
+  - --window-end
+  - --window-start
+  confirm: false
+  summary: Update Cluster Maintenance Policy Route
+- command: clusters maintenance rollback
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/upgrade/{upgrade_id}/rollback
+  host: grid
+  operation_id: rollbackClusterControlPlaneUpgrade
+  tool: ''
+  path_params:
+  - cluster_id
+  - upgrade_id
+  options:
+  - --confirm
+  confirm: true
+  summary: Rollback Cluster Control Plane Upgrade Route
+- command: clusters maintenance show
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/upgrade/operations/{operation_id}
+  host: grid
+  operation_id: getClusterUpgradeOperation
+  tool: ''
+  path_params:
+  - cluster_id
+  - operation_id
+  options: []
+  confirm: false
+  summary: Get Cluster Upgrade Operation Route
+- command: clusters maintenance-windows create
+  kind: native
+  area: Clusters
+  options:
+  - --action
+  - --approved-org-id
+  - --ends-at
+  - --machine-id
+  - --org-id
+  - --reason
+  - --starts-at
+  addedOptions:
+  - --org-id
+  replaces: clusters maintenance-windows create
+- command: clusters maintenance-windows list
+  kind: native
+  area: Clusters
+  options:
+  - --include-inactive
+  addedOptions: []
+  replaces: clusters maintenance-windows list
+- command: clusters maintenance-windows revoke
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters maintenance-windows revoke
+- command: clusters manifests
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters manifests
+- command: clusters node-access reimage-complete
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/node-access/reimage-complete
+  host: grid
+  operation_id: completeClusterNodeAccessReimageDowngrade
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --hardware-erase-file
+  - --provider-reimage-file
+  - --workflow-id
+  confirm: false
+  summary: Complete Cluster Node Access Reimage Downgrade Route
+- command: clusters node-access update
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/node-access
+  host: grid
+  operation_id: updateClusterNodeAccessPolicy
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --acknowledge-risk
+  - --cidr
+  - --node-admin
+  - --remote-access
+  - --request-reimage
+  confirm: false
+  summary: Update Cluster Node Access Policy Route
+- command: clusters private-links create
+  kind: native
+  area: Clusters
+  options:
+  - --account-id
+  - --principal
+  - --region
+  - --spec
+  - --type
+  - --vpc
+  addedOptions:
+  - --account-id
+  - --principal
+  - --region
+  - --type
+  - --vpc
+  replaces: clusters private-links create
+- command: clusters private-links delete
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters private-links delete
+- command: clusters private-links list
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters private-links list
+- command: clusters private-links verify
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters private-links verify
+- command: clusters quote
+  kind: native
+  area: Clusters
+  options:
+  - --gpu
+  - --gpus
+  - --isolation-tier
+  - --lustre-gib
+  - --region
+  - --reservation
+  - --reservation-name
+  - --spec
+  - --storage-tier
+  - --term-months
+  addedOptions:
+  - --isolation-tier
+  replaces: clusters quote
+- command: clusters remediation-policy
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/remediation-policy
+  host: grid
+  operation_id: getClusterHardwareRemediationPolicy
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --api-key
+  - --base-url
+  - --fleet-circuit-breaker-pct
+  - --grid-token
+  - --grid-url
+  - --idle-grace-seconds
+  - --mode
+  - --opt-in-receipt
+  - --org-id
+  - --profile
+  - --repeat-fault-max-count
+  - --repeat-fault-window-hours
+  confirm: false
+  summary: Get Cluster Hardware Remediation Policy
+- command: clusters remittance submit
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/prepayment/remittance-advice
+  host: grid
+  operation_id: submitClusterPrepaymentRemittanceAdvice
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --amount-usd
+  - --bank-name
+  - --invoice-id
+  - --submitted-by
+  - --wire-ref
+  confirm: false
+  summary: Submit Cluster Prepayment Remittance Advice
+- command: clusters requests approve
+  kind: native
+  area: Clusters
+  options:
+  - --note
+  addedOptions: []
+  replaces: clusters requests approve
+- command: clusters requests create
+  kind: native
+  area: Clusters
+  options:
+  - --action
+  - --expires-at
+  - --for
+  - --machine-id
+  - --operation-id
+  - --owner-org-id
+  - --reason
+  - --summary
+  - --timeout-seconds
+  - --wait
+  - --window-end
+  - --window-start
+  addedOptions:
+  - --for
+  - --owner-org-id
+  - --timeout-seconds
+  - --wait
+  replaces: clusters requests create
+- command: clusters requests get
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters requests get
+- command: clusters requests list
+  kind: native
+  area: Clusters
+  options:
+  - --status
+  addedOptions: []
+  replaces: clusters requests list
+- command: clusters requests refuse
+  kind: native
+  area: Clusters
+  options:
+  - --note
+  addedOptions: []
+  replaces: clusters requests refuse
+- command: clusters s3-mounts create
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/storage/s3-mounts
+  host: grid
+  operation_id: createClusterS3Mount
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --auth-mode
+  - --bucket
+  - --endpoint-url
+  - --iam-role-arn
+  - --kms-secret-ref
+  - --name
+  - --prefix
+  - --provider
+  - --read-write
+  - --region
+  confirm: false
+  summary: Create Cluster S3 Mount
+- command: clusters s3-mounts delete
+  kind: api_op
+  area: Clusters
+  method: DELETE
+  path: /v1/clusters/{cluster_id}/storage/s3-mounts/{mount_id}
+  host: grid
+  operation_id: deleteClusterS3Mount
+  tool: ''
+  path_params:
+  - cluster_id
+  - mount_id
+  options: []
+  confirm: true
+  summary: Delete Cluster S3 Mount
+- command: clusters s3-mounts list
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/storage/s3-mounts
+  host: grid
+  operation_id: listClusterS3Mounts
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: List Cluster S3 Mounts
+- command: clusters s3-mounts verify
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/storage/s3-mounts/{mount_id}/verify
+  host: grid
+  operation_id: verifyClusterS3Mount
+  tool: ''
+  path_params:
+  - cluster_id
+  - mount_id
+  options: []
+  confirm: false
+  summary: Verify Cluster S3 Mount
+- command: clusters self-heal
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/self-heal
+  host: grid
+  operation_id: triggerClusterSelfHeal
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --confirm
+  - --fault-trigger
+  - --faulted-unit-id
+  confirm: false
+  summary: Trigger Cluster Self Heal
+- command: clusters shared
+  kind: native
+  area: Clusters
+  options:
+  - --assigned-to-me
+  addedOptions: []
+  replaces: clusters shared
+- command: clusters sla
+  kind: native
+  area: Clusters
+  options:
+  - --environment
+  addedOptions: []
+  replaces: clusters sla
+- command: clusters sla-reconcile
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/sla-reconcile
+  host: grid
+  operation_id: ''
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --emit-telemetry
+  - --environment
+  - --escalation-threshold-seconds
+  - --no-canonical-presets
+  - --spec-file
+  confirm: false
+  summary: Execute `POST /v1/clusters/{cluster_id}/sla-reconcile`.
+- command: clusters ssh
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/ssh
+  host: grid
+  operation_id: getManagedSshLogin
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: Get Managed Ssh Login Route
+- command: clusters ssh-keys add
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/ssh/keys
+  host: grid
+  operation_id: addManagedSshKey
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --key
+  - --key-file
+  confirm: false
+  summary: Add Managed Ssh Key Route
+- command: clusters ssh-keys set
+  kind: api_op
+  area: Clusters
+  method: PUT
+  path: /v1/clusters/{cluster_id}/ssh/keys
+  host: grid
+  operation_id: updateManagedSshKeys
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --disable
+  - --key
+  - --keys-file
+  confirm: false
+  summary: Update Managed Ssh Keys Route
+- command: clusters storage availability
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/storage-availability
+  host: grid
+  operation_id: getClusterStorageAvailability
+  tool: ''
+  path_params: []
+  options:
+  - --accelerator-type
+  - --gpu
+  - --region
+  - --tier1-networking
+  confirm: false
+  summary: Get Cluster Storage Availability Route
+- command: clusters storage lustre-resize
+  kind: native
+  area: Clusters
+  options:
+  - --capacity-gib
+  - --spec
+  - --tier-mbps
+  addedOptions:
+  - --capacity-gib
+  - --tier-mbps
+  replaces: clusters storage lustre-resize
+- command: clusters storage update
+  kind: native
+  area: Clusters
+  options:
+  - --lustre-capacity-gib
+  - --lustre-enabled
+  - --lustre-tier-mbps
+  - --object-storage-capacity-gib
+  - --rapid-cache-enabled
+  - --spec
+  - --spec-file
+  - --storage-tier
+  addedOptions:
+  - --lustre-capacity-gib
+  - --lustre-enabled
+  - --lustre-tier-mbps
+  - --object-storage-capacity-gib
+  - --rapid-cache-enabled
+  - --spec-file
+  - --storage-tier
+  replaces: clusters storage update
+- command: clusters swap-generation
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/swap-generation
+  host: grid
+  operation_id: swapClusterGeneration
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --confirm
+  - --elapsed-hours
+  - --target-accelerator
+  - --target-xpus
+  confirm: false
+  summary: Swap Cluster Generation
+- command: clusters tunnel start
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_tunnel_start
+  path_params: []
+  options:
+  - --bastion
+  - --bastion-user
+  - --identity-file
+  - --local-port
+  - --state-dir
+  - --target-host
+  - --target-port
+  confirm: false
+  summary: Run native `clusters tunnel start` workflow.
+- command: clusters tunnel status
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_tunnel_status
+  path_params: []
+  options:
+  - --state-dir
+  confirm: false
+  summary: Run native `clusters tunnel status` workflow.
+- command: clusters tunnel stop
+  kind: local_tool
+  area: Clusters
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: clusters_tunnel_stop
+  path_params: []
+  options:
+  - --state-dir
+  confirm: false
+  summary: Run native `clusters tunnel stop` workflow.
+- command: clusters upgrade converge-gpu-nodes
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/upgrade/converge-gpu-nodes
+  host: grid
+  operation_id: convergeClusterGpuNodes
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --confirm
+  - --disruption-mode
+  - --soak-seconds
+  confirm: false
+  summary: Converge Cluster Gpu Nodes Route
+- command: clusters upgrade paths
+  kind: native
+  area: Clusters
+  options:
+  - --disruption-mode
+  - --track
+  addedOptions:
+  - --disruption-mode
+  - --track
+  replaces: clusters upgrade paths
+- command: clusters upgrade rollback
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters upgrade rollback
+- command: clusters upgrade status
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters upgrade status
+- command: clusters upgrade trigger
+  kind: native
+  area: Clusters
+  options:
+  - --confirm
+  - --disruption-mode
+  - --spec
+  - --target-k8s-version
+  - --target-vcluster-version
+  - --track
+  addedOptions:
+  - --confirm
+  - --disruption-mode
+  - --target-k8s-version
+  - --target-vcluster-version
+  - --track
+  replaces: clusters upgrade trigger
+- command: clusters validation artifact-download
+  kind: api_op
+  area: Clusters
+  method: GET
+  path: /v1/clusters/{cluster_id}/validation-runs/{run_id}/artifacts/{artifact_id}
+  host: grid
+  operation_id: artifact
+  tool: ''
+  path_params:
+  - cluster_id
+  - run_id
+  - artifact_id
+  options:
+  - --out
+  confirm: false
+  summary: Artifact
+- command: clusters validation cancel
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters validation cancel
+- command: clusters validation create
+  kind: api_op
+  area: Clusters
+  method: POST
+  path: /v1/clusters/{cluster_id}/validation-runs
+  host: grid
+  operation_id: createRun
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --contract-reference
+  - --customer-reference
+  - --supersedes-run-id
+  confirm: false
+  summary: Create Run
+- command: clusters validation customer-acceptance
+  kind: native
+  area: Clusters
+  options:
+  - --artifact
+  - --metadata-file
+  - --spec
+  addedOptions:
+  - --artifact
+  - --metadata-file
+  replaces: clusters validation customer-acceptance
+- command: clusters validation export
+  kind: native
+  area: Clusters
+  options:
+  - --format
+  - --out
+  addedOptions:
+  - --format
+  replaces: clusters validation export
+- command: clusters validation get
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters validation get
+- command: clusters validation handoff
+  kind: native
+  area: Clusters
+  options:
+  - --action
+  - --package-sha256
+  addedOptions:
+  - --action
+  replaces: clusters validation handoff
+- command: clusters validation list
+  kind: native
+  area: Clusters
+  options: []
+  addedOptions: []
+  replaces: clusters validation list
+- command: compute exec
+  kind: api_op
+  area: On-demand compute
+  method: POST
+  path: /v1/clusters/on-demand/{allocation_id}/exec
+  host: grid
+  operation_id: execOnDemandAllocation
+  tool: ''
+  path_params:
+  - allocation_id
+  options:
+  - --node-index
+  - --timeout
+  confirm: false
+  summary: Exec On Demand Allocation
+- command: compute launch
+  kind: native
+  area: On-demand compute
+  options:
+  - --count
+  - --gpu
+  - --gpus
+  - --name
+  - --region
+  - --sku
+  - --ssh
+  - --ssh-public-key
+  - --volume
+  addedOptions:
+  - --count
+  - --gpu
+  - --ssh
+  - --volume
+  replaces: compute launch
+- command: compute list
+  kind: native
+  area: On-demand compute
+  options:
+  - --gpu
+  addedOptions:
+  - --gpu
+  replaces: compute list
+- command: compute pods availability
+  kind: api_op
+  area: On-demand compute
+  method: GET
+  path: /v1/compute/availability
+  host: grid
+  operation_id: getComputeAvailability
+  tool: ''
+  path_params: []
+  options:
+  - --available-only
+  - --capacity
+  - --cloud
+  - --kind
+  - --residency
+  - --sku
+  confirm: false
+  summary: Get Compute Availability
+- command: compute pods create
+  kind: api_op
+  area: On-demand compute
+  method: POST
+  path: /v1/compute/pods
+  host: grid
+  operation_id: createComputePod
+  tool: ''
+  path_params: []
+  options:
+  - --allow-fallback-to-on-demand
+  - --allow-my-ip
+  - --arch
+  - --arg
+  - --capacity
+  - --cloud
+  - --command
+  - --disk-gib
+  - --env
+  - --ephemeral-disk-gib
+  - --gpu-count
+  - --image
+  - --image-pull-secret
+  - --interruption-policy
+  - --kind
+  - --max-price
+  - --memory-gib
+  - --my-ip
+  - --name
+  - --port
+  - --price-quote-token
+  - --region
+  - --residency
+  - --secret-ref
+  - --sku
+  - --ssh
+  - --ssh-allow-cidr
+  - --ssh-key
+  - --vcpus
+  - --volume
+  confirm: false
+  summary: Create Compute Pod
+- command: compute pods delete
+  kind: api_op
+  area: On-demand compute
+  method: DELETE
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: deleteComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options: []
+  confirm: true
+  summary: Delete Compute Pod
+- command: compute pods exec
+  kind: api_op
+  area: On-demand compute
+  method: POST
+  path: /v1/compute/pods/{pod_id}/exec
+  host: grid
+  operation_id: execComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --env
+  - --timeout
+  - --workdir
+  confirm: false
+  summary: Exec Compute Pod
+- command: compute pods get
+  kind: api_op
+  area: On-demand compute
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options: []
+  confirm: false
+  summary: Get Compute Pod
+- command: compute pods list
+  kind: api_op
+  area: On-demand compute
+  method: GET
+  path: /v1/compute/pods
+  host: grid
+  operation_id: listComputePods
+  tool: ''
+  path_params: []
+  options:
+  - --capacity
+  - --cloud
+  - --kind
+  - --limit
+  - --region
+  - --status
+  confirm: false
+  summary: List Compute Pods
+- command: compute pods ports
+  kind: api_op
+  area: On-demand compute
+  method: GET
+  path: /v1/compute/pods/{pod_id}/ports
+  host: grid
+  operation_id: listComputePodPorts
+  tool: ''
+  path_params:
+  - pod_id
+  options: []
+  confirm: false
+  summary: List Compute Pod Ports
+- command: compute pods ssh
+  kind: ssh_connect
+  area: On-demand compute
+  method: POST
+  path: /v1/compute/pods/{pod_id}/ssh-token
+  host: grid
+  operation_id: createComputePodSshToken
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --allow-cidr
+  - --allow-my-ip
+  - --my-ip
+  - --print-command
+  - --ssh-key
+  - --ttl
+  confirm: false
+  summary: Create Compute Pod Ssh Token
+- command: compute skus
+  kind: native
+  area: On-demand compute
+  options: []
+  addedOptions: []
+  replaces: compute skus
+- command: compute terminate
+  kind: native
+  area: On-demand compute
+  options: []
+  addedOptions: []
+  replaces: compute terminate
+- command: context current
+  kind: native
+  area: Local tools & diagnostics
+  options: []
+  addedOptions: []
+  replaces: context current
+- command: context list
+  kind: native
+  area: Local tools & diagnostics
+  options: []
+  addedOptions: []
+  replaces: context list
+- command: context set
+  kind: api_op
+  area: Local tools & diagnostics
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --base-url
+  - --grid-url
+  - --org-id
+  confirm: false
+  summary: Get Compute Pod
+- command: context use
+  kind: native
+  area: Local tools & diagnostics
+  options: []
+  addedOptions: []
+  replaces: context use
+- command: deployments create
+  kind: native
+  area: Deployments
+  options:
+  - --cluster-id
+  - --external-id
+  - --gpu-count
+  - --label
+  - --max-replicas
+  - --min-replicas
+  - --model
+  - --name
+  - --node-pool
+  - --region
+  - --replicas
+  - --tier
+  addedOptions:
+  - --max-replicas
+  - --min-replicas
+  - --node-pool
+  - --replicas
+  replaces: deployments create
+- command: deployments delete
+  kind: native
+  area: Deployments
+  options:
+  - --if-match
+  addedOptions: []
+  replaces: deployments delete
+- command: deployments get
+  kind: native
+  area: Deployments
+  options: []
+  addedOptions: []
+  replaces: deployments get
+- command: deployments list
+  kind: native
+  area: Deployments
+  options:
+  - --external-id
+  - --label
+  - --limit
+  addedOptions: []
+  replaces: deployments list
+- command: deployments reconcile
+  kind: native
+  area: Deployments
+  options: []
+  addedOptions: []
+  replaces: deployments reconcile
+- command: doctor
+  kind: native
+  area: Local tools & diagnostics
+  options:
+  - --offline
+  addedOptions: []
+  replaces: doctor
+- command: env install
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --dest
+  confirm: false
+  summary: Get Compute Pod
+- command: env list
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: env list
+- command: env push
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --description
+  - --name
+  - --slug
+  - --version
+  - --visibility
+  confirm: false
+  summary: Get Compute Pod
+- command: env register
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/environments
+  host: grid
+  operation_id: registerEnvironment
+  tool: ''
+  path_params: []
+  options:
+  - --description
+  - --digest
+  - --name
+  - --slug
+  - --version
+  confirm: false
+  summary: Register Environment
+- command: eval leaderboard
+  kind: native
+  area: Workspace & audit
+  options:
+  - --env
+  addedOptions: []
+  replaces: eval leaderboard
+- command: eval list
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: eval list
+- command: eval run
+  kind: native
+  area: Workspace & audit
+  options:
+  - --api-base-url
+  - --baseline
+  - --concurrency
+  - --env
+  - --external-api-base-url
+  - --follow
+  - --hosted
+  - --max-tasks
+  - --min-score
+  - --model
+  - --poll-interval
+  - --provider
+  - --seeds
+  - --timeout
+  addedOptions:
+  - --api-base-url
+  - --follow
+  - --hosted
+  - --min-score
+  - --poll-interval
+  - --timeout
+  replaces: eval run
+- command: eval score
+  kind: native
+  area: Workspace & audit
+  options:
+  - --candidate
+  - --mode
+  - --prompt
+  - --rubric
+  addedOptions: []
+  replaces: eval score
+- command: files delete
+  kind: native
+  area: Files & batch
+  options: []
+  addedOptions: []
+  replaces: files delete
+- command: files download
+  kind: native
+  area: Files & batch
+  options:
+  - --out
+  addedOptions: []
+  replaces: files download
+- command: files get
+  kind: native
+  area: Files & batch
+  options: []
+  addedOptions: []
+  replaces: files get
+- command: files list
+  kind: native
+  area: Files & batch
+  options:
+  - --purpose
+  addedOptions: []
+  replaces: files list
+- command: files upload
+  kind: native
+  area: Files & batch
+  options:
+  - --purpose
+  addedOptions: []
+  replaces: files upload
+- command: grants aws get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/aws-connections/{connection_id}/grant
+  host: grid
+  operation_id: getGrant
+  tool: ''
+  path_params:
+  - connection_id
+  options: []
+  confirm: false
+  summary: Get Grant
+- command: grants aws register
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/aws-connections/{connection_id}/grant/register
+  host: grid
+  operation_id: registerGrant
+  tool: ''
+  path_params:
+  - connection_id
+  options:
+  - --role-arn
+  confirm: false
+  summary: Register Grant
+- command: grants aws request
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/aws-connections/grants
+  host: grid
+  operation_id: createGrant
+  tool: ''
+  path_params: []
+  options:
+  - --input
+  confirm: false
+  summary: Create Grant
+- command: grants aws template
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/aws-connections/{connection_id}/grant/template
+  host: grid
+  operation_id: downloadGrantTemplate
+  tool: ''
+  path_params:
+  - connection_id
+  options:
+  - --out
+  confirm: false
+  summary: Download Grant Template
+- command: inference test
+  kind: api_op
+  area: Inference
+  method: POST
+  path: /v1/chat/completions
+  host: api
+  operation_id: chatCompletions
+  tool: ''
+  path_params: []
+  options:
+  - --model
+  - --prompt
+  confirm: false
+  summary: Chat Completions
+- command: keys create
+  kind: native
+  area: Workspace & audit
+  options:
+  - --name
+  - --purpose
+  - --secret-out
+  addedOptions: []
+  replaces: keys create
+- command: keys list
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: keys list
+- command: keys revoke
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: keys revoke
+- command: keys rotate
+  kind: native
+  area: Workspace & audit
+  options:
+  - --name
+  - --purpose
+  - --secret-out
+  addedOptions: []
+  replaces: keys rotate
+- command: local dataset validate
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --max-tokens
+  - --state-dir
+  - --task
+  confirm: false
+  summary: Delegate `local dataset validate` to the Forward local Python emulator/runner.
+- command: local env verify
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --backend
+  - --endpoint
+  - --episodes
+  - --model
+  - --seed
+  - --state-dir
+  confirm: false
+  summary: Delegate `local env verify` to the Forward local Python emulator/runner.
+- command: local eval
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --backend
+  - --endpoint
+  - --min-score
+  - --model
+  - --state-dir
+  confirm: false
+  summary: Delegate `local eval` to the Forward local Python emulator/runner.
+- command: local flow run
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --hitl
+  - --mock-mcp
+  - --policy
+  - --prompt
+  - --state-dir
+  confirm: false
+  summary: Delegate `local flow run` to the Forward local Python emulator/runner.
+- command: local guardrails test
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --external-write
+  - --policy
+  - --text
+  - --tool
+  confirm: false
+  summary: Delegate `local guardrails test` to the Forward local Python emulator/runner.
+- command: local promote
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --state-dir
+  - --target
+  confirm: false
+  summary: Delegate `local promote` to the Forward local Python emulator/runner.
+- command: local reimaginer shadow
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --baseline
+  - --candidate
+  - --min-agreement
+  - --state-dir
+  confirm: false
+  summary: Delegate `local reimaginer shadow` to the Forward local Python emulator/runner.
+- command: local roe-check
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --action
+  - --target-cidr
+  - --target-host
+  confirm: false
+  summary: Delegate `local roe-check` to the Forward local Python emulator/runner.
+- command: local runs get
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --state-dir
+  confirm: false
+  summary: Delegate `local runs get` to the Forward local Python emulator/runner.
+- command: local runs list
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --kind
+  - --state-dir
+  confirm: false
+  summary: Delegate `local runs list` to the Forward local Python emulator/runner.
+- command: local sandbox create
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --image
+  - --name
+  - --runtime
+  - --state-dir
+  confirm: false
+  summary: Delegate `local sandbox create` to the Forward local Python emulator/runner.
+- command: local sandbox delete
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --state-dir
+  confirm: false
+  summary: Delegate `local sandbox delete` to the Forward local Python emulator/runner.
+- command: local sandbox exec
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --state-dir
+  - --timeout
+  - --workdir
+  confirm: false
+  summary: Delegate `local sandbox exec` to the Forward local Python emulator/runner.
+- command: local sandbox list
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --state-dir
+  confirm: false
+  summary: Delegate `local sandbox list` to the Forward local Python emulator/runner.
+- command: local sandbox snapshot
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --name
+  - --state-dir
+  confirm: false
+  summary: Delegate `local sandbox snapshot` to the Forward local Python emulator/runner.
+- command: local server
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --host
+  - --port
+  - --record
+  - --replay
+  confirm: false
+  summary: Delegate `local server` to the Forward local Python emulator/runner.
+- command: local train
+  kind: local_delegate
+  area: Local tools & diagnostics
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: python_local
+  path_params: []
+  options:
+  - --dataset
+  - --method
+  - --model
+  - --seed
+  - --spec
+  - --state-dir
+  - --steps
+  confirm: false
+  summary: Delegate `local train` to the Forward local Python emulator/runner.
+- command: login
+  kind: native
+  area: Service accounts & sign-in
+  options:
+  - --browser
+  - --client-id
+  - --client-secret
+  - --device
+  - --grid-token
+  - --grid-url
+  - --key
+  - --no-browser
+  - --oidc-provider
+  - --org-id
+  - --scope
+  - --timeout
+  - --url
+  addedOptions:
+  - --grid-token
+  - --grid-url
+  - --org-id
+  - --url
+  replaces: login
+- command: marketplace access-requests create
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/exchange/access-requests
+  host: grid
+  operation_id: requestAccess
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Request Access
+- command: marketplace access-requests list
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/exchange/access-requests
+  host: grid
+  operation_id: myRequests
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: My Requests
+- command: marketplace lease
+  kind: native
+  area: Marketplace, yield & reseller
+  options:
+  - --confirm
+  - --gpu-index-mask
+  - --gpu-slices
+  - --grant-envelope
+  - --isolation-driver
+  - --preview
+  - --spec
+  - --whole-host
+  addedOptions:
+  - --confirm
+  - --gpu-index-mask
+  - --gpu-slices
+  - --grant-envelope
+  - --isolation-driver
+  - --preview
+  - --whole-host
+  replaces: marketplace lease
+- command: marketplace listings
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/exchange/listings
+  host: grid
+  operation_id: listListings
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Listings
+- command: marketplace servers
+  kind: native
+  area: Marketplace, yield & reseller
+  options:
+  - --grant-envelope
+  addedOptions:
+  - --grant-envelope
+  replaces: marketplace servers
+- command: mcp disconnect
+  kind: api_op
+  area: Agents & templates
+  method: DELETE
+  path: /v1/agents/mcp-servers/{server_id}
+  host: grid
+  operation_id: deleteAgentMcpServer
+  tool: ''
+  path_params:
+  - server_id
+  options: []
+  confirm: true
+  summary: Delete Agent Mcp Server
+- command: mcp list
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: mcp list
+- command: mcp verify
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: mcp verify
+- command: models list
+  kind: native
+  area: Inference
+  options:
+  - --hosting
+  addedOptions: []
+  replaces: models list
+- command: onboarding complete
+  kind: native
+  area: Workspace & audit
+  options:
+  - --invite-code
+  - --spec
+  addedOptions:
+  - --invite-code
+  replaces: onboarding complete
+- command: onboarding status
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: onboarding status
+- command: pods availability
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/compute/availability
+  host: grid
+  operation_id: getComputeAvailability
+  tool: ''
+  path_params: []
+  options:
+  - --available-only
+  - --capacity
+  - --cloud
+  - --kind
+  - --residency
+  - --sku
+  confirm: false
+  summary: Get Compute Availability
+- command: pods create
+  kind: native
+  area: Workspace & audit
+  options:
+  - --allow-fallback-to-on-demand
+  - --allow-my-ip
+  - --arch
+  - --arg
+  - --capacity
+  - --cloud
+  - --command
+  - --disk-gib
+  - --env
+  - --ephemeral-disk-gib
+  - --gpu-count
+  - --image
+  - --image-pull-secret
+  - --interruption-policy
+  - --kind
+  - --max-price
+  - --memory-gib
+  - --my-ip
+  - --name
+  - --port
+  - --price-quote-token
+  - --region
+  - --residency
+  - --secret-ref
+  - --sku
+  - --spec
+  - --ssh
+  - --ssh-allow-cidr
+  - --ssh-key
+  - --vcpus
+  - --volume
+  addedOptions:
+  - --allow-fallback-to-on-demand
+  - --allow-my-ip
+  - --arch
+  - --arg
+  - --capacity
+  - --cloud
+  - --command
+  - --disk-gib
+  - --env
+  - --ephemeral-disk-gib
+  - --gpu-count
+  - --image
+  - --image-pull-secret
+  - --interruption-policy
+  - --kind
+  - --max-price
+  - --memory-gib
+  - --my-ip
+  - --name
+  - --port
+  - --price-quote-token
+  - --region
+  - --residency
+  - --secret-ref
+  - --sku
+  - --ssh
+  - --ssh-allow-cidr
+  - --ssh-key
+  - --vcpus
+  - --volume
+  replaces: pods create
+- command: pods delete
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: pods delete
+- command: pods exec
+  kind: native
+  area: Workspace & audit
+  options:
+  - --env
+  - --spec
+  - --timeout
+  - --workdir
+  addedOptions:
+  - --env
+  - --timeout
+  - --workdir
+  replaces: pods exec
+- command: pods get
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: pods get
+- command: pods list
+  kind: native
+  area: Workspace & audit
+  options:
+  - --capacity
+  - --cloud
+  - --kind
+  - --limit
+  - --region
+  - --status
+  addedOptions:
+  - --capacity
+  - --cloud
+  - --kind
+  - --limit
+  - --region
+  - --status
+  replaces: pods list
+- command: pods ports
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: pods ports
+- command: pods ssh
+  kind: ssh_connect
+  area: Workspace & audit
+  method: POST
+  path: /v1/compute/pods/{pod_id}/ssh-token
+  host: grid
+  operation_id: createComputePodSshToken
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --allow-cidr
+  - --allow-my-ip
+  - --my-ip
+  - --print-command
+  - --ssh-key
+  - --ttl
+  confirm: false
+  summary: Create Compute Pod Ssh Token
+- command: policy governance diff
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/governance/policy
+  host: grid
+  operation_id: getGovernancePolicy
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  confirm: false
+  summary: Get Governance
+- command: policy governance get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/governance/policy
+  host: grid
+  operation_id: getGovernancePolicy
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Get Governance
+- command: policy governance set
+  kind: api_op
+  area: Workspace & audit
+  method: PUT
+  path: /v1/governance/policy
+  host: grid
+  operation_id: updateGovernancePolicy
+  tool: ''
+  path_params: []
+  options:
+  - --dry-run
+  - --file
+  confirm: false
+  summary: Put Governance
+- command: policy routing diff
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/policies/routing
+  host: grid
+  operation_id: getRoutingPolicy
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  confirm: false
+  summary: Get Policy
+- command: policy routing get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/policies/routing
+  host: grid
+  operation_id: getRoutingPolicy
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Get Policy
+- command: policy routing set
+  kind: api_op
+  area: Workspace & audit
+  method: PUT
+  path: /v1/policies/routing
+  host: grid
+  operation_id: updateRoutingPolicy
+  tool: ''
+  path_params: []
+  options:
+  - --dry-run
+  - --file
+  confirm: false
+  summary: Put Policy
+- command: qualify docs-parity
+  kind: local_tool
+  area: Workspace & audit
+  method: ''
+  path: ''
+  host: grid
+  operation_id: ''
+  tool: qualify_docs_parity
+  path_params: []
+  options:
+  - --docs
+  confirm: false
+  summary: Run native `qualify docs-parity` workflow.
+- command: qualify scorecard
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --docs-version
+  - --environment
+  - --markdown-out
+  - --results
+  - --server-version
+  - --wheel
+  confirm: false
+  summary: Get Compute Pod
+- command: reimaginer dual-sod-sign-off
+  kind: native
+  area: Agents & templates
+  options:
+  - --business-owner
+  - --callback-channel
+  - --callback-ref
+  - --notes
+  - --security-approver
+  - --spec
+  - --stage
+  addedOptions:
+  - --business-owner
+  - --callback-channel
+  - --callback-ref
+  - --notes
+  - --security-approver
+  - --stage
+  replaces: reimaginer dual-sod-sign-off
+- command: reimaginer engagements create
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/reimaginer/engagements
+  host: grid
+  operation_id: createConsoleReimaginerEngagement
+  tool: ''
+  path_params: []
+  options:
+  - --baseline-hours
+  - --business-owner
+  - --department
+  - --entry-ramp
+  - --process-name
+  - --system
+  - --target-hours
+  confirm: false
+  summary: Create Console Reimaginer Engagement
+- command: reimaginer engagements sign-off
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/reimaginer/engagements/{engagement_id}:sign-off
+  host: grid
+  operation_id: signOffConsoleReimaginerStage
+  tool: ''
+  path_params:
+  - engagement_id
+  options:
+  - --notes
+  - --signer
+  - --stage
+  confirm: false
+  summary: Sign Off Console Reimaginer Stage
+- command: reimaginer shadow-calibration
+  kind: native
+  area: Agents & templates
+  options:
+  - --accepted-outcomes
+  - --agreement-rate
+  - --clusters-file
+  - --min-agreement-rate
+  - --p95-latency-regression-pct
+  - --replayed-cases
+  - --shadow-days
+  - --spec
+  - --spec-file
+  - --total-cost-usd
+  - --ungrounded-schema-refs
+  addedOptions:
+  - --accepted-outcomes
+  - --agreement-rate
+  - --clusters-file
+  - --min-agreement-rate
+  - --p95-latency-regression-pct
+  - --replayed-cases
+  - --shadow-days
+  - --spec-file
+  - --total-cost-usd
+  - --ungrounded-schema-refs
+  replaces: reimaginer shadow-calibration
+- command: reimaginer skill-patches approve
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/fde/reimaginer/engagements/{engagement_id}/skill-patches/{cluster_id}:approve
+  host: grid
+  operation_id: approveShadowSkillPatch
+  tool: ''
+  path_params:
+  - engagement_id
+  - cluster_id
+  options:
+  - --confirm
+  confirm: true
+  summary: Approve Shadow Skill Patch
+- command: reimaginer workbench
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: reimaginer workbench
+- command: reimaginer workspace
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: reimaginer workspace
+- command: reseller allocations create
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --child-delegation-envelope
+  - --entitlement-key
+  - --grant-envelope
+  - --quota-file
+  confirm: false
+  summary: Get Compute Pod
+- command: reseller allocations list
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/reseller/allocations
+  host: grid
+  operation_id: listResellerAllocations
+  tool: ''
+  path_params: []
+  options:
+  - --grant-envelope
+  confirm: false
+  summary: List Reseller Allocations
+- command: reseller allocations reconcile
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/reseller/allocations/reconcile
+  host: grid
+  operation_id: reconcileResellerAllocations
+  tool: ''
+  path_params: []
+  options:
+  - --grant-envelope
+  confirm: false
+  summary: Reconcile Reseller Allocations Route
+- command: reseller commissions
+  kind: native
+  area: Marketplace, yield & reseller
+  options:
+  - --currency
+  addedOptions:
+  - --currency
+  replaces: reseller commissions
+- command: reseller links list
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/reseller/links
+  host: grid
+  operation_id: listResellerClientLinks
+  tool: ''
+  path_params: []
+  options:
+  - --include-inactive
+  confirm: false
+  summary: List Reseller Client Links Route
+- command: reseller links set
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/reseller/links
+  host: grid
+  operation_id: upsertResellerClientLink
+  tool: ''
+  path_params: []
+  options:
+  - --client-org-id
+  - --earning-model
+  - --ends-at
+  - --operating-role
+  - --parent-contract-id
+  - --starts-at
+  confirm: false
+  summary: Upsert Reseller Client Link Route
+- command: reseller sub-orgs create
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/reseller/sub-organizations
+  host: grid
+  operation_id: createResellerSubOrganization
+  tool: ''
+  path_params: []
+  options:
+  - --child-delegation-envelope
+  - --child-org-id
+  - --display-name
+  - --grant-envelope
+  confirm: false
+  summary: Create Reseller Sub Organization
+- command: reseller suspend
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/reseller/sub-organizations/{child_org_id}/suspend
+  host: grid
+  operation_id: suspendResellerSubOrganization
+  tool: ''
+  path_params:
+  - child_org_id
+  options:
+  - --confirm
+  - --grant-envelope
+  - --reason
+  confirm: true
+  summary: Suspend Reseller Sub Organization
+- command: sandbox checkpoint
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/{sandbox_id}/checkpoint
+  host: grid
+  operation_id: checkpointSandbox
+  tool: ''
+  path_params:
+  - sandbox_id
+  options: []
+  confirm: false
+  summary: Checkpoint Sandbox
+- command: sandbox create
+  kind: native
+  area: Workspace & audit
+  options:
+  - --cpu
+  - --disk
+  - --disk-gib
+  - --gpu-count
+  - --gpu-type
+  - --image
+  - --mem
+  - --memory-gib
+  - --name
+  - --region
+  - --spec
+  - --tag
+  - --vcpus
+  addedOptions:
+  - --cpu
+  - --disk
+  - --mem
+  - --tag
+  replaces: sandbox create
+- command: sandbox exec
+  kind: native
+  area: Workspace & audit
+  options:
+  - --workdir
+  addedOptions: []
+  replaces: sandbox exec
+- command: sandbox fork
+  kind: native
+  area: Workspace & audit
+  options:
+  - --count
+  - --name
+  - --no-memory
+  - --prefix
+  - --with-memory
+  addedOptions:
+  - --with-memory
+  replaces: sandbox fork
+- command: sandbox list
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: sandbox list
+- command: sandbox network create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/networks
+  host: grid
+  operation_id: createSandboxNetwork
+  tool: ''
+  path_params: []
+  options:
+  - --name
+  - --rule
+  confirm: false
+  summary: Create Sandbox Network
+- command: sandbox network list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/sandboxes/networks
+  host: grid
+  operation_id: listSandboxNetworks
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Sandbox Networks
+- command: sandbox network-create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/networks
+  host: grid
+  operation_id: createSandboxNetwork
+  tool: ''
+  path_params: []
+  options:
+  - --name
+  - --rule
+  confirm: false
+  summary: Create Sandbox Network
+- command: sandbox pause
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/{sandbox_id}/pause
+  host: grid
+  operation_id: pauseSandbox
+  tool: ''
+  path_params:
+  - sandbox_id
+  options: []
+  confirm: false
+  summary: Pause Sandbox
+- command: sandbox resume
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/{sandbox_id}/resume
+  host: grid
+  operation_id: resumeSandbox
+  tool: ''
+  path_params:
+  - sandbox_id
+  options: []
+  confirm: false
+  summary: Resume Sandbox
+- command: sandbox snapshot
+  kind: native
+  area: Workspace & audit
+  options:
+  - --name
+  addedOptions: []
+  replaces: sandbox snapshot
+- command: sandbox ssh
+  kind: ssh_connect
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/{sandbox_id}/ssh-token
+  host: grid
+  operation_id: createSandboxSshToken
+  tool: ''
+  path_params:
+  - sandbox_id
+  options:
+  - --allow-cidr
+  - --allow-my-ip
+  - --cmd
+  - --my-ip
+  - --print-command
+  - --ssh-key
+  - --ttl
+  confirm: false
+  summary: Create Sandbox Ssh Token
+- command: sandbox terminate
+  kind: api_op
+  area: Workspace & audit
+  method: DELETE
+  path: /v1/sandboxes/{sandbox_id}
+  host: grid
+  operation_id: deleteSandbox
+  tool: ''
+  path_params:
+  - sandbox_id
+  options: []
+  confirm: true
+  summary: Terminate Sandbox
+- command: sandbox tunnel-create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/{sandbox_id}/tunnels
+  host: grid
+  operation_id: createSandboxTunnel
+  tool: ''
+  path_params:
+  - sandbox_id
+  options:
+  - --port
+  confirm: false
+  summary: Create Sandbox Tunnel
+- command: sandbox upgrade-openshell
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/{sandbox_id}/upgrade-openshell
+  host: grid
+  operation_id: upgradeSandboxOpenshell
+  tool: ''
+  path_params:
+  - sandbox_id
+  options:
+  - --tier
+  confirm: false
+  summary: Upgrade Sandbox Openshell
+- command: secops ai-fleet ingest
+  kind: api_op
+  area: SecOps
+  method: POST
+  path: /v1/secops/ingest/ai-fleet
+  host: grid
+  operation_id: ingestAiFleetTelemetry
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  confirm: false
+  summary: Ingest Ai Fleet Telemetry
+- command: secops ingest
+  kind: native
+  area: SecOps
+  options:
+  - --file
+  - --mode
+  - --source-tier
+  - --spec
+  addedOptions:
+  - --file
+  - --mode
+  - --source-tier
+  replaces: secops ingest
+- command: secops mssp cogs-csv
+  kind: api_op
+  area: SecOps
+  method: GET
+  path: /v1/templates/mssp-fleet/{partner_org_id}/cogs.csv
+  host: grid
+  operation_id: downloadMsspFleetCogsCsv
+  tool: ''
+  path_params:
+  - partner_org_id
+  options:
+  - --out
+  confirm: false
+  summary: Download Mssp Fleet Cogs Csv
+- command: secops mssp dossier
+  kind: api_op
+  area: SecOps
+  method: GET
+  path: /v1/templates/mssp-fleet/{partner_org_id}/clients/{child_org_id}/white-label-dossier
+  host: grid
+  operation_id: getMsspWhiteLabelClientDossier
+  tool: ''
+  path_params:
+  - partner_org_id
+  - child_org_id
+  options:
+  - --brand-name
+  confirm: false
+  summary: Get Mssp White Label Client Dossier
+- command: secops mssp overview
+  kind: api_op
+  area: SecOps
+  method: GET
+  path: /v1/templates/mssp-fleet/{partner_org_id}/overview
+  host: grid
+  operation_id: getMsspFleetOverview
+  tool: ''
+  path_params:
+  - partner_org_id
+  options:
+  - --target-version
+  confirm: false
+  summary: Get Mssp Fleet Overview
+- command: secops mssp publish-private
+  kind: api_op
+  area: SecOps
+  method: POST
+  path: /v1/templates/mssp-fleet/{partner_org_id}/templates:publish-private
+  host: grid
+  operation_id: publishMsspPartnerPrivateTemplate
+  tool: ''
+  path_params:
+  - partner_org_id
+  options:
+  - --base-template
+  - --name
+  - --slug
+  - --summary
+  - --version
+  confirm: false
+  summary: Publish Mssp Partner Private Template
+- command: secops mssp rollback
+  kind: api_op
+  area: SecOps
+  method: POST
+  path: /v1/templates/mssp-fleet/{partner_org_id}:rollback
+  host: grid
+  operation_id: rollbackMsspFleetClients
+  tool: ''
+  path_params:
+  - partner_org_id
+  options:
+  - --child-org-id
+  - --reason
+  confirm: true
+  summary: Rollback Mssp Fleet Clients
+- command: secops mssp upgrade
+  kind: api_op
+  area: SecOps
+  method: POST
+  path: /v1/templates/mssp-fleet/{partner_org_id}:upgrade
+  host: grid
+  operation_id: upgradeMsspFleetStage
+  tool: ''
+  path_params:
+  - partner_org_id
+  options:
+  - --child-org-id
+  - --stage
+  - --target-version
+  confirm: false
+  summary: Upgrade Mssp Fleet Stage
+- command: secops purple-team validate
+  kind: api_op
+  area: SecOps
+  method: POST
+  path: /v1/secops/purple-team/validate
+  host: grid
+  operation_id: runSecopsPurpleTeamValidation
+  tool: ''
+  path_params: []
+  options:
+  - --protected-tag
+  confirm: false
+  summary: Run Secops Purple Team Validation
+- command: secops rl qualify
+  kind: api_op
+  area: SecOps
+  method: POST
+  path: /v1/secops/rl/qualify
+  host: grid
+  operation_id: qualifySocLoraRlBatch
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  confirm: false
+  summary: Qualify Soc Lora Rl Batch
+- command: service-accounts create
+  kind: native
+  area: Service accounts & sign-in
+  options:
+  - --credential-name
+  - --description
+  - --expires-in-days
+  - --issue-secret
+  - --name
+  - --owner-contact
+  - --scope
+  - --secret-out
+  addedOptions: []
+  replaces: service-accounts create
+- command: service-accounts credentials create
+  kind: native
+  area: Service accounts & sign-in
+  options:
+  - --expires-in-days
+  - --name
+  - --revoke-credential-id
+  - --secret-out
+  addedOptions: []
+  replaces: service-accounts credentials create
+- command: service-accounts credentials revoke
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts credentials revoke
+- command: service-accounts delete
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts delete
+- command: service-accounts disable
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts disable
+- command: service-accounts enable
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts enable
+- command: service-accounts federation add
+  kind: native
+  area: Service accounts & sign-in
+  options:
+  - --audience
+  - --issuer
+  - --name
+  - --pinned-jwks-json
+  - --provider
+  - --subject-match-json
+  addedOptions: []
+  replaces: service-accounts federation add
+- command: service-accounts federation delete
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts federation delete
+- command: service-accounts federation list
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts federation list
+- command: service-accounts get
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts get
+- command: service-accounts list
+  kind: native
+  area: Service accounts & sign-in
+  options: []
+  addedOptions: []
+  replaces: service-accounts list
+- command: service-accounts update
+  kind: native
+  area: Service accounts & sign-in
+  options:
+  - --description
+  - --name
+  - --owner-contact
+  - --scope
+  addedOptions: []
+  replaces: service-accounts update
+- command: settings get
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: settings get
+- command: settings set
+  kind: api_op
+  area: Workspace & audit
+  method: PATCH
+  path: /v1/settings/organization
+  host: grid
+  operation_id: updateOrganizationSettings
+  tool: ''
+  path_params: []
+  options:
+  - --name
+  confirm: false
+  summary: Update Organization Settings
+- command: status
+  kind: native
+  area: Workspace & audit
+  options:
+  - --public
+  addedOptions: []
+  replaces: status
+- command: studio connectors complete
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/connectors/{connection_id}:complete
+  host: grid
+  operation_id: completeConsoleStudioOauth
+  tool: ''
+  path_params:
+  - connection_id
+  options:
+  - --state
+  confirm: false
+  summary: Complete Console Studio Oauth
+- command: studio connectors connect
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/connectors/{provider_id}:connect
+  host: grid
+  operation_id: connectConsoleStudioOauth
+  tool: ''
+  path_params:
+  - provider_id
+  options:
+  - --broker-tier
+  - --redirect-uri
+  - --scope
+  confirm: false
+  summary: Connect Console Studio Oauth
+- command: studio connectors disconnect
+  kind: api_op
+  area: Agents & templates
+  method: DELETE
+  path: /v1/agents/studio/connectors/{connection_id}
+  host: grid
+  operation_id: disconnectConsoleStudioOauth
+  tool: ''
+  path_params:
+  - connection_id
+  options: []
+  confirm: true
+  summary: Disconnect Console Studio Oauth
+- command: studio connectors list
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/agents/studio/connectors
+  host: grid
+  operation_id: listConsoleStudioConnectors
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Console Studio Connectors
+- command: studio flows generate
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/flows:generate
+  host: grid
+  operation_id: generateConsoleStudioFlow
+  tool: ''
+  path_params: []
+  options:
+  - --flow-id
+  - --merge-mode
+  - --name
+  - --prompt
+  confirm: false
+  summary: Generate Console Studio Flow
+- command: studio flows publish
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/flows/{flow_id}:publish
+  host: grid
+  operation_id: publishConsoleStudioFlow
+  tool: ''
+  path_params:
+  - flow_id
+  options:
+  - --release-notes
+  - --simulation-run-id
+  confirm: false
+  summary: Publish Console Studio Flow
+- command: studio flows save
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/flows
+  host: grid
+  operation_id: saveConsoleStudioFlow
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  confirm: false
+  summary: Save Console Studio Flow
+- command: studio flows validate
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/flows:validate
+  host: grid
+  operation_id: validateConsoleStudioFlow
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  confirm: false
+  summary: Validate Console Studio Flow
+- command: studio flows version
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/agents/studio/flows/{flow_id}/versions/{version}
+  host: grid
+  operation_id: getConsoleStudioPublishedVersion
+  tool: ''
+  path_params:
+  - flow_id
+  - version
+  options: []
+  confirm: false
+  summary: Get Console Studio Published Version
+- command: studio guardrails set
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --apply-on
+  - --file
+  - --name
+  confirm: false
+  summary: Get Compute Pod
+- command: studio guardrails test
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/guardrails:test
+  host: grid
+  operation_id: testConsoleGuardrailPolicy
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  - --text
+  confirm: false
+  summary: Test Console Guardrail Policy
+- command: studio simulations harden
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/simulations/{simulation_run_id}:harden
+  host: grid
+  operation_id: hardenConsoleStudioSimulation
+  tool: ''
+  path_params:
+  - simulation_run_id
+  options: []
+  confirm: false
+  summary: Harden Console Studio Simulation
+- command: studio simulations run
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/agents/studio/simulations:run
+  host: grid
+  operation_id: runConsoleStudioSimulation
+  tool: ''
+  path_params: []
+  options:
+  - --scenarios
+  - --target-id
+  - --target-name
+  confirm: false
+  summary: Run Console Studio Simulation
+- command: studio workspace
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: studio workspace
+- command: support bundle
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/status/public
+  host: grid
+  operation_id: getPublicStatus
+  tool: ''
+  path_params: []
+  options:
+  - --offline
+  - --out
+  - --reason
+  - --request-id
+  - --route-class
+  confirm: false
+  summary: Public Status
+- command: support create
+  kind: native
+  area: Workspace & audit
+  options:
+  - --bundle-file
+  - --cluster
+  - --confirm
+  - --message
+  - --offline
+  - --preview
+  - --request-id
+  - --severity
+  - --spec
+  - --subject
+  addedOptions:
+  - --bundle-file
+  - --cluster
+  - --confirm
+  - --message
+  - --offline
+  - --preview
+  - --request-id
+  - --severity
+  - --subject
+  replaces: support create
+- command: support get
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: support get
+- command: support list
+  kind: native
+  area: Workspace & audit
+  options:
+  - --limit
+  - --offset
+  addedOptions:
+  - --limit
+  - --offset
+  replaces: support list
+- command: templates dry-run
+  kind: native
+  area: Agents & templates
+  options:
+  - --spec
+  addedOptions: []
+  replaces: templates dry-run
+- command: templates get
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/templates/{template_id}
+  host: grid
+  operation_id: getTemplate
+  tool: ''
+  path_params:
+  - template_id
+  options:
+  - --version
+  confirm: false
+  summary: Get Template
+- command: templates installations get
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/templates/installations/{installation_id}
+  host: grid
+  operation_id: getTemplateInstallation
+  tool: ''
+  path_params:
+  - installation_id
+  options: []
+  confirm: false
+  summary: Get Template Installation
+- command: templates installations list
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/templates/installations
+  host: grid
+  operation_id: listTemplateInstallations
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Template Installations
+- command: templates installations rollback
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/installations/{installation_id}:rollback
+  host: grid
+  operation_id: rollbackTemplateInstallation
+  tool: ''
+  path_params:
+  - installation_id
+  options:
+  - --reason
+  confirm: true
+  summary: Rollback Template Installation
+- command: templates installations secops-feedback
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/installations/{installation_id}/secops-shadow:feedback
+  host: grid
+  operation_id: submitInstallationSecopsShadowFeedback
+  tool: ''
+  path_params:
+  - installation_id
+  options:
+  - --file
+  confirm: false
+  summary: Submit Installation Secops Shadow Feedback
+- command: templates installations upgrade
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/installations/{installation_id}:upgrade
+  host: grid
+  operation_id: upgradeTemplateInstallation
+  tool: ''
+  path_params:
+  - installation_id
+  options:
+  - --params
+  - --roe-attestation-id
+  - --skip-eval-gate
+  - --target-version
+  confirm: false
+  summary: Upgrade Template Installation
+- command: templates instantiate
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/{template_id}:instantiate
+  host: grid
+  operation_id: instantiateTemplate
+  tool: ''
+  path_params:
+  - template_id
+  options:
+  - --delivery-mode
+  - --file
+  - --roe-attestation-id
+  - --slug
+  - --version
+  confirm: false
+  summary: Instantiate Template
+- command: templates list
+  kind: native
+  area: Agents & templates
+  options: []
+  addedOptions: []
+  replaces: templates list
+- command: templates publish
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates
+  host: grid
+  operation_id: publishTemplate
+  tool: ''
+  path_params: []
+  options:
+  - --skip-eval-gate
+  - --spec
+  - --visibility
+  confirm: false
+  summary: Publish Template
+- command: templates revoke
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/{template_id}:revoke
+  host: grid
+  operation_id: revokeTemplateVersion
+  tool: ''
+  path_params:
+  - template_id
+  options:
+  - --reason
+  - --version
+  confirm: true
+  summary: Revoke Template Version
+- command: templates roe attest
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/installations/{installation_id}/roe:attest
+  host: grid
+  operation_id: attestInstallationRoe
+  tool: ''
+  path_params:
+  - installation_id
+  options:
+  - --file
+  - --installation-id
+  - --template-id
+  confirm: false
+  summary: Attest Installation Roe
+- command: templates roe attestation-get
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/templates/roe/{attestation_id}
+  host: grid
+  operation_id: getRoeAttestation
+  tool: ''
+  path_params:
+  - attestation_id
+  options: []
+  confirm: false
+  summary: Get Roe Attestation
+- command: templates roe audit-receipts
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/templates/roe/{attestation_id}/audit-receipts
+  host: grid
+  operation_id: listRoeAuditReceipts
+  tool: ''
+  path_params:
+  - attestation_id
+  options:
+  - --limit
+  - --run-id
+  confirm: false
+  summary: List Roe Audit Receipts
+- command: templates roe get
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/templates/installations/{installation_id}/roe
+  host: grid
+  operation_id: getInstallationRoe
+  tool: ''
+  path_params:
+  - installation_id
+  options: []
+  confirm: false
+  summary: Get Installation Roe
+- command: templates roe request
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/installations/{installation_id}/roe:request
+  host: grid
+  operation_id: requestInstallationRoe
+  tool: ''
+  path_params:
+  - installation_id
+  options:
+  - --file
+  - --installation-id
+  - --template-id
+  confirm: false
+  summary: Request Installation Roe
+- command: templates roe request-get
+  kind: api_op
+  area: Agents & templates
+  method: GET
+  path: /v1/templates/roe/requests/{request_id}
+  host: grid
+  operation_id: getRoeRequest
+  tool: ''
+  path_params:
+  - request_id
+  options: []
+  confirm: false
+  summary: Get Roe Request
+- command: templates roe revoke
+  kind: api_op
+  area: Agents & templates
+  method: POST
+  path: /v1/templates/installations/{installation_id}/roe:revoke
+  host: grid
+  operation_id: revokeInstallationRoe
+  tool: ''
+  path_params:
+  - installation_id
+  options:
+  - --attestation-id
+  - --installation-id
+  - --reason
+  confirm: true
+  summary: Revoke Installation Roe
+- command: traces export-env
+  kind: api_op
+  area: Model Factory
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --filter
+  - --max-reward
+  - --out
+  - --project
+  - --source
+  - --split
+  confirm: false
+  summary: Get Compute Pod
+- command: traces export-rollouts
+  kind: native
+  area: Model Factory
+  options:
+  - --source
+  - --spec
+  - --spec-file
+  - --spec-json
+  - --target-dataset
+  addedOptions:
+  - --source
+  - --spec-file
+  - --spec-json
+  - --target-dataset
+  replaces: traces export-rollouts
+- command: traces ingest
+  kind: api_op
+  area: Model Factory
+  method: POST
+  path: /v1/traces
+  host: grid
+  operation_id: ingestTrace
+  tool: ''
+  path_params: []
+  options:
+  - --completion
+  - --episode-id
+  - --family-id
+  - --model
+  - --partition
+  - --prompt
+  - --reward
+  - --run-id
+  - --source
+  - --training-opt-in
+  confirm: false
+  summary: Ingest Trace
+- command: traces list
+  kind: native
+  area: Model Factory
+  options:
+  - --filter
+  - --limit
+  - --max-reward
+  - --project
+  - --source
+  addedOptions:
+  - --filter
+  - --max-reward
+  - --project
+  - --source
+  replaces: traces list
+- command: traces promote
+  kind: native
+  area: Model Factory
+  options:
+  - --spec
+  - --target-kind
+  - --target-name
+  addedOptions:
+  - --target-kind
+  - --target-name
+  replaces: traces promote
+- command: train activation-requests get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/activation-requests/{request_id}
+  host: grid
+  operation_id: getActivationRequest
+  tool: ''
+  path_params:
+  - request_id
+  options: []
+  confirm: false
+  summary: Get Activation Request
+- command: train artifacts get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/artifacts/{artifact_id}
+  host: grid
+  operation_id: getArtifact
+  tool: ''
+  path_params:
+  - artifact_id
+  options: []
+  confirm: false
+  summary: Get Artifact
+- command: train artifacts list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/artifacts
+  host: grid
+  operation_id: listArtifacts
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Artifacts
+- command: train artifacts promote
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/artifacts/{artifact_id}:promote
+  host: grid
+  operation_id: promoteArtifact
+  tool: ''
+  path_params:
+  - artifact_id
+  options:
+  - --adapter-name
+  - --mode
+  - --target-profile
+  confirm: false
+  summary: Promote Artifact
+- command: train async-rl step
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/agentic-rl
+  host: grid
+  operation_id: submitAgenticRl
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Submit Agentic Rl
+- command: train auto plans-approve
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/auto/plans/{plan_id}/approve
+  host: grid
+  operation_id: approvePlan
+  tool: ''
+  path_params:
+  - plan_id
+  options:
+  - --notes
+  confirm: true
+  summary: Approve Plan
+- command: train auto plans-create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/auto/plans
+  host: grid
+  operation_id: createPlan
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Create Plan
+- command: train auto plans-get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/auto/plans/{plan_id}
+  host: grid
+  operation_id: getPlan
+  tool: ''
+  path_params:
+  - plan_id
+  options: []
+  confirm: false
+  summary: Get Plan
+- command: train auto plans-submit
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/auto/plans/{plan_id}/submit
+  host: grid
+  operation_id: submitPlan
+  tool: ''
+  path_params:
+  - plan_id
+  options: []
+  confirm: false
+  summary: Submit Plan
+- command: train auto preview
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/auto/preview
+  host: grid
+  operation_id: previewRecipes
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Preview Recipes
+- command: train auto trials-control
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/auto/plans/{plan_id}/trials/{job_id}/control
+  host: grid
+  operation_id: controlTrial
+  tool: ''
+  path_params:
+  - plan_id
+  - job_id
+  options:
+  - --action
+  - --expected-version
+  confirm: false
+  summary: Control Trial
+- command: train auto trials-list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/auto/plans/{plan_id}/trials
+  host: grid
+  operation_id: listTrials
+  tool: ''
+  path_params:
+  - plan_id
+  options: []
+  confirm: false
+  summary: List Trials
+- command: train cancel
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: train cancel
+- command: train checkpoints
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: train checkpoints
+- command: train dataset-generations create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/dataset-generations
+  host: grid
+  operation_id: generate
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Generate
+- command: train dataset-generations decide
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/dataset-generations/{generation_id}/decisions
+  host: grid
+  operation_id: reviewGeneration
+  tool: ''
+  path_params:
+  - generation_id
+  options:
+  - --decisions-file
+  - --decisions-json
+  - --draft-sha256
+  confirm: false
+  summary: Review Generation
+- command: train dataset-generations get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/dataset-generations/{generation_id}
+  host: grid
+  operation_id: getGeneration
+  tool: ''
+  path_params:
+  - generation_id
+  options: []
+  confirm: false
+  summary: Get Generation
+- command: train dataset-imports create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/dataset-imports
+  host: grid
+  operation_id: registerImport
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Register Import
+- command: train dataset-imports evidence
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/dataset-imports/previews/{import_id}/evidence/{name}
+  host: grid
+  operation_id: previewEvidence
+  tool: ''
+  path_params:
+  - import_id
+  - name
+  options:
+  - --limit
+  - --name
+  - --offset
+  - --uncertain-only
+  confirm: false
+  summary: Preview Evidence
+- command: train dataset-imports get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/dataset-imports/{import_id}
+  host: grid
+  operation_id: getImport
+  tool: ''
+  path_params:
+  - import_id
+  options: []
+  confirm: false
+  summary: Get Import
+- command: train dataset-imports preview
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/dataset-imports/preview
+  host: grid
+  operation_id: previewImport
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Preview Import
+- command: train dataset-imports preview-get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/dataset-imports/previews/{import_id}
+  host: grid
+  operation_id: getPreview
+  tool: ''
+  path_params:
+  - import_id
+  options: []
+  confirm: false
+  summary: Get Preview
+- command: train dataset-imports review
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/dataset-imports/previews/{import_id}/extraction-review
+  host: grid
+  operation_id: reviewExtraction
+  tool: ''
+  path_params:
+  - import_id
+  options:
+  - --accept-rejections
+  - --note
+  - --row-id
+  confirm: false
+  summary: Review Extraction
+- command: train dataset-imports upload-endpoint
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/dataset-imports/upload-endpoint
+  host: grid
+  operation_id: uploadEndpoint
+  tool: ''
+  path_params: []
+  options:
+  - --content-type
+  - --filename
+  - --kind
+  confirm: false
+  summary: Upload Endpoint
+- command: train datasets card
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/datasets/{dataset_id}/card
+  host: grid
+  operation_id: getCard
+  tool: ''
+  path_params:
+  - dataset_id
+  options: []
+  confirm: false
+  summary: Get Card
+- command: train datasets complete-upload
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/datasets/{dataset_id}:complete-upload
+  host: grid
+  operation_id: completeDatasetUpload
+  tool: ''
+  path_params:
+  - dataset_id
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Complete Dataset Upload
+- command: train datasets get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/datasets/{dataset_id}
+  host: grid
+  operation_id: getDataset
+  tool: ''
+  path_params:
+  - dataset_id
+  options: []
+  confirm: false
+  summary: Get Dataset
+- command: train datasets list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/datasets
+  host: grid
+  operation_id: listDatasets
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Datasets
+- command: train datasets policy-get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/datasets/{dataset_id}/policy
+  host: grid
+  operation_id: getPolicy
+  tool: ''
+  path_params:
+  - dataset_id
+  options: []
+  confirm: false
+  summary: Get Policy
+- command: train datasets policy-set
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/datasets/{dataset_id}/policy
+  host: grid
+  operation_id: grantPolicy
+  tool: ''
+  path_params:
+  - dataset_id
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Grant Policy
+- command: train datasets render-samples
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/datasets/{dataset_id}/render-samples
+  host: grid
+  operation_id: renderDatasetSamples
+  tool: ''
+  path_params:
+  - dataset_id
+  options:
+  - --base-model
+  - --limit
+  confirm: false
+  summary: Render Dataset Samples
+- command: train datasets upload-endpoint
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/datasets:upload-endpoint
+  host: grid
+  operation_id: getDatasetUploadEndpoint
+  tool: ''
+  path_params: []
+  options:
+  - --content-type
+  - --filename
+  - --kind
+  confirm: false
+  summary: Get Dataset Upload Endpoint
+- command: train deploy
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/jobs/{job_id}:deploy
+  host: grid
+  operation_id: deployJobCheckpoint
+  tool: ''
+  path_params:
+  - job_id
+  options:
+  - --adapter-name
+  - --mode
+  - --step
+  confirm: false
+  summary: Deploy Job Checkpoint
+- command: train events
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/jobs/{job_id}/events
+  host: grid
+  operation_id: getJobEvents
+  tool: ''
+  path_params:
+  - job_id
+  options: []
+  confirm: false
+  summary: Get Job Events
+- command: train generation-runs control
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/generation-runs/{run_id}/control
+  host: grid
+  operation_id: controlGenerationRun
+  tool: ''
+  path_params:
+  - run_id
+  options:
+  - --action
+  - --expected-revision
+  - --preview-sha256
+  - --reason
+  confirm: false
+  summary: Control Generation Run
+- command: train generation-runs create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/generation-runs
+  host: grid
+  operation_id: createGenerationRun
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Create Generation Run
+- command: train generation-runs get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/generation-runs/{run_id}
+  host: grid
+  operation_id: getGenerationRun
+  tool: ''
+  path_params:
+  - run_id
+  options: []
+  confirm: false
+  summary: Get Generation Run
+- command: train generation-runs publish
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/generation-runs/{run_id}/publish
+  host: grid
+  operation_id: publishGenerationRun
+  tool: ''
+  path_params:
+  - run_id
+  options: []
+  confirm: false
+  summary: Publish Generation Run
+- command: train list
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: train list
+- command: train pause
+  kind: native
+  area: Workspace & audit
+  options:
+  - --reason
+  addedOptions: []
+  replaces: train pause
+- command: train plans approve
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/plans/{plan_id}:approve
+  host: grid
+  operation_id: approvePlan2
+  tool: ''
+  path_params:
+  - plan_id
+  options: []
+  confirm: true
+  summary: Approve Plan
+- command: train plans get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/plans/{plan_id}
+  host: grid
+  operation_id: getPlan2
+  tool: ''
+  path_params:
+  - plan_id
+  options: []
+  confirm: false
+  summary: Get Plan
+- command: train plans list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/plans
+  host: grid
+  operation_id: listPlans
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Plans
+- command: train plans submit
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/plans/{plan_id}:submit
+  host: grid
+  operation_id: submitPlan2
+  tool: ''
+  path_params:
+  - plan_id
+  options: []
+  confirm: false
+  summary: Submit Plan
+- command: train promote-adapter
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/promote-adapter
+  host: grid
+  operation_id: promoteAdapter
+  tool: ''
+  path_params: []
+  options:
+  - --spec-file
+  - --spec-json
+  confirm: false
+  summary: Promote Adapter
+- command: train report
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/jobs/{job_id}/report
+  host: grid
+  operation_id: getJobReport
+  tool: ''
+  path_params:
+  - job_id
+  options: []
+  confirm: false
+  summary: Get Job Report
+- command: train resume
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: train resume
+- command: train reward-curve
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/jobs/{job_id}/reward-curve
+  host: grid
+  operation_id: getJobRewardCurve
+  tool: ''
+  path_params:
+  - job_id
+  options: []
+  confirm: false
+  summary: Get Job Reward Curve
+- command: train scoreboard
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/jobs/{job_id}/scoreboard
+  host: grid
+  operation_id: getJobScoreboard
+  tool: ''
+  path_params:
+  - job_id
+  options: []
+  confirm: false
+  summary: Get Job Scoreboard
+- command: train sessions capabilities
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/primitives/capabilities
+  host: grid
+  operation_id: getPrimitiveCapabilities
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Get Primitive Capabilities
+- command: train sessions checkpoints
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/primitives/sessions/{session_id}/checkpoints
+  host: grid
+  operation_id: listPrimitiveSessionCheckpoints
+  tool: ''
+  path_params:
+  - session_id
+  options: []
+  confirm: false
+  summary: List Primitive Session Checkpoints
+- command: train sessions close
+  kind: api_op
+  area: Workspace & audit
+  method: DELETE
+  path: /v1/training/primitives/sessions/{session_id}
+  host: grid
+  operation_id: closePrimitiveSession
+  tool: ''
+  path_params:
+  - session_id
+  options: []
+  confirm: true
+  summary: Close Primitive Session
+- command: train sessions futures
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/primitives/sessions/{session_id}/futures
+  host: grid
+  operation_id: listPrimitiveSessionFutures
+  tool: ''
+  path_params:
+  - session_id
+  options: []
+  confirm: false
+  summary: List Primitive Session Futures
+- command: train sessions get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/primitives/sessions/{session_id}
+  host: grid
+  operation_id: getPrimitiveSession
+  tool: ''
+  path_params:
+  - session_id
+  options: []
+  confirm: false
+  summary: Get Primitive Session
+- command: train sessions list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/primitives/sessions
+  host: grid
+  operation_id: listPrimitiveSessions
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Primitive Sessions
+- command: train sessions park
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/primitives/sessions/{session_id}:park
+  host: grid
+  operation_id: parkPrimitiveSession
+  tool: ''
+  path_params:
+  - session_id
+  options: []
+  confirm: false
+  summary: Park Primitive Session
+- command: train sessions resume
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/training/primitives/sessions/{session_id}:resume
+  host: grid
+  operation_id: resumePrimitiveSession
+  tool: ''
+  path_params:
+  - session_id
+  options: []
+  confirm: false
+  summary: Resume Primitive Session
+- command: train status
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/training/jobs/{job_id}
+  host: grid
+  operation_id: getTrainingJob
+  tool: ''
+  path_params:
+  - job_id
+  options:
+  - --follow
+  - --poll-interval
+  - --timeout
+  confirm: false
+  summary: Get Job
+- command: train submit
+  kind: native
+  area: Workspace & audit
+  options:
+  - --region
+  - --spec
+  - --volume
+  addedOptions:
+  - --volume
+  replaces: train submit
+- command: tunnel list
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/sandboxes/{sandbox_id}/tunnels
+  host: grid
+  operation_id: listSandboxTunnels
+  tool: ''
+  path_params:
+  - sandbox_id
+  options:
+  - --sandbox
+  confirm: false
+  summary: List Sandbox Tunnels
+- command: tunnel start
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/sandboxes/{sandbox_id}/tunnels
+  host: grid
+  operation_id: createSandboxTunnel
+  tool: ''
+  path_params:
+  - sandbox_id
+  options:
+  - --auth
+  - --no-auth
+  - --port
+  - --sandbox
+  confirm: false
+  summary: Create Sandbox Tunnel
+- command: usage alerts
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: usage alerts
+- command: usage check
+  kind: native
+  area: Workspace & audit
+  options:
+  - --estimated-acu
+  - --estimated-credits
+  addedOptions: []
+  replaces: usage check
+- command: usage export
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/usage
+  host: grid
+  operation_id: getUsageSummary
+  tool: ''
+  path_params: []
+  options:
+  - --export-format
+  - --from
+  - --out
+  - --to
+  confirm: false
+  summary: Get Usage
+- command: usage quota
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: usage quota
+- command: usage run
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/usage/runs/{run_id}
+  host: grid
+  operation_id: getUsageRunReceipt
+  tool: ''
+  path_params:
+  - run_id
+  options: []
+  confirm: false
+  summary: Get Run Usage
+- command: usage summary
+  kind: native
+  area: Workspace & audit
+  options:
+  - --from
+  - --to
+  addedOptions: []
+  replaces: usage summary
+- command: vault delete-file
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: vault delete-file
+- command: vault files
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: vault files
+- command: vault get
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: vault get
+- command: vault list
+  kind: native
+  area: Workspace & audit
+  options: []
+  addedOptions: []
+  replaces: vault list
+- command: vault upload
+  kind: api_op
+  area: Workspace & audit
+  method: PATCH
+  path: /v1/agents/vaults/{vault_id}/tus/{upload_id}
+  host: grid
+  operation_id: patchVaultTusUpload
+  tool: ''
+  path_params:
+  - vault_id
+  - upload_id
+  options:
+  - --content-type
+  - --max-mb
+  confirm: false
+  summary: Patch Vault Tus Upload
+- command: vector-maps jobs create
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/agents/vector-maps/jobs
+  host: grid
+  operation_id: createAgentVectorMapJob
+  tool: ''
+  path_params: []
+  options:
+  - --file
+  - --max-points
+  - --method
+  - --scope
+  - --vault-id
+  confirm: false
+  summary: Create a tenant-isolated 3D Vector Map projection job (local Forward or federated Hive)
+- command: vector-maps jobs get
+  kind: api_op
+  area: Workspace & audit
+  method: GET
+  path: /v1/agents/vector-maps/jobs/{job_id}
+  host: grid
+  operation_id: getAgentVectorMapJob
+  tool: ''
+  path_params:
+  - job_id
+  options:
+  - --source-backend
+  confirm: false
+  summary: Get status and manifest of a tenant-isolated 3D Vector Map projection job
+- command: vector-maps points
+  kind: native
+  area: Workspace & audit
+  options:
+  - --format
+  addedOptions:
+  - --format
+  replaces: vector-maps points
+- command: vector-maps query
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/agents/vector-maps/{map_id}/query-point
+  host: grid
+  operation_id: projectAgentVectorMapQueryPoint
+  tool: ''
+  path_params:
+  - map_id
+  options:
+  - --query
+  - --top-k
+  confirm: false
+  summary: Project a live semantic query into an existing 3D Vector Map
+- command: volumes create
+  kind: native
+  area: Model Factory
+  options:
+  - --name
+  - --size-gib
+  - --tier
+  addedOptions: []
+  replaces: volumes create
+- command: volumes delete
+  kind: native
+  area: Model Factory
+  options: []
+  addedOptions: []
+  replaces: volumes delete
+- command: volumes list
+  kind: native
+  area: Model Factory
+  options: []
+  addedOptions: []
+  replaces: volumes list
+- command: webhooks quota set
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/webhooks/quota
+  host: grid
+  operation_id: registerQuotaWebhook
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Register Quota Webhook
+- command: webhooks quota test
+  kind: api_op
+  area: Workspace & audit
+  method: POST
+  path: /v1/webhooks/quota/test
+  host: grid
+  operation_id: testQuotaWebhook
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: Test Quota Webhook
+- command: yield cert-report
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/compute/pods/{pod_id}
+  host: grid
+  operation_id: getComputePod
+  tool: ''
+  path_params:
+  - pod_id
+  options:
+  - --pool
+  confirm: false
+  summary: Get Compute Pod
+- command: yield diff
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/clusters/{cluster_id}
+  host: grid
+  operation_id: getCluster
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --disable
+  - --enable
+  - --floor-rate
+  - --lending-limit
+  confirm: false
+  summary: Get Cluster
+- command: yield disable
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: PUT
+  path: /v1/exchange/elastic-yield/clusters/{cluster_id}
+  host: grid
+  operation_id: updateElasticYieldPolicy
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: Update Elastic Yield Policy
+- command: yield enable
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: PUT
+  path: /v1/exchange/elastic-yield/clusters/{cluster_id}
+  host: grid
+  operation_id: updateElasticYieldPolicy
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --floor-rate
+  - --lending-limit
+  confirm: false
+  summary: Update Elastic Yield Policy
+- command: yield enroll-partner
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/exchange/partner-nodes
+  host: grid
+  operation_id: enrollPartnerNode
+  tool: ''
+  path_params: []
+  options:
+  - --floor-price
+  - --gpu-type
+  - --gpus
+  - --provider
+  - --region
+  confirm: false
+  summary: Enroll Partner Node
+- command: yield partner certify
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/exchange/partner-nodes/{node_id}/certify
+  host: grid
+  operation_id: certifyPartnerNode
+  tool: ''
+  path_params:
+  - node_id
+  options:
+  - --input
+  confirm: false
+  summary: Certify Partner Node
+- command: yield partner heartbeat
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/exchange/partner-nodes/{node_id}/heartbeat
+  host: grid
+  operation_id: heartbeatPartnerNode
+  tool: ''
+  path_params:
+  - node_id
+  options:
+  - --available-gpus
+  - --gpu-utilization
+  - --healthy
+  - --nccl-bus-bw-gbps
+  - --uncorrectable-ecc-errors
+  - --xid-fatal-errors
+  confirm: false
+  summary: Heartbeat Partner Node
+- command: yield partner list
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/exchange/partner-nodes
+  host: grid
+  operation_id: listPartnerNodes
+  tool: ''
+  path_params: []
+  options: []
+  confirm: false
+  summary: List Partner Nodes
+- command: yield partner withdraw
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: DELETE
+  path: /v1/exchange/partner-nodes/{node_id}
+  host: grid
+  operation_id: withdrawPartnerNode
+  tool: ''
+  path_params:
+  - node_id
+  options:
+  - --api-key
+  - --base-url
+  - --grid-token
+  - --grid-url
+  - --org-id
+  - --profile
+  confirm: true
+  summary: Withdraw Partner Node
+- command: yield reclaim
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: POST
+  path: /v1/exchange/elastic-yield/clusters/{cluster_id}/reclaim
+  host: grid
+  operation_id: reclaimElasticYieldCluster
+  tool: ''
+  path_params:
+  - cluster_id
+  options: []
+  confirm: false
+  summary: Reclaim Elastic Yield Cluster
+- command: yield status
+  kind: api_op
+  area: Marketplace, yield & reseller
+  method: GET
+  path: /v1/exchange/elastic-yield/clusters/{cluster_id}
+  host: grid
+  operation_id: getElasticYieldPolicy
+  tool: ''
+  path_params:
+  - cluster_id
+  options:
+  - --cluster
+  confirm: false
+  summary: Get Elastic Yield Policy
