@@ -4,6 +4,8 @@ mod clusters_cmd;
 mod command_map;
 mod commands;
 mod config;
+#[allow(dead_code)]
+mod fwdi_bench;
 mod output;
 mod platform_cmds;
 mod schema;
