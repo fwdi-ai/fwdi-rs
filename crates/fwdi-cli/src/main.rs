@@ -1,7 +1,10 @@
+mod bench_cmd;
 mod browser_auth;
+mod clusters_cmd;
 mod commands;
 mod config;
 mod output;
+mod platform_cmds;
 mod schema;
 
 use browser_auth::run_browser_pkce_login;
@@ -32,36 +35,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 enum CommandOutcome {
-    Value(serde_json::Value),
+    Value(serde_json::Value, Option<CliExitCode>),
     Streamed,
 }
 
-const PYTHON_ONLY_COMMANDS: &[&str] = &[
-    "architect",
-    "capabilities",
-    "env",
-    "grants",
-    "local",
-    "login",
-    "marketplace",
-    "mcp",
-    "onboarding",
-    "policy",
-    "qualify",
-    "reimaginer",
-    "reseller",
-    "secops",
-    "settings",
-    "status",
-    "studio",
-    "support",
-    "traces",
-    "tunnel",
-    "vault",
-    "vector-maps",
-    "webhooks",
-    "yield",
-];
+const PYTHON_ONLY_COMMANDS: &[&str] = &["local"];
 
 fn env_first(names: &[&str]) -> Option<String> {
     for name in names {
@@ -397,109 +375,123 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 })
             }
         },
-        Commands::Auth { action } => match action {
-            AuthAction::Login {
-                key,
-                client_id,
-                client_secret,
-                oidc_provider,
-                browser,
-                no_browser,
-                timeout,
-                scope,
-            } => {
-                if *browser {
-                    let existing = stored
-                        .profiles
-                        .get(&active_pname)
-                        .cloned()
-                        .unwrap_or_default();
-                    let auth_url = cli
-                        .auth_url
-                        .clone()
-                        .or(existing.auth_url.clone())
-                        .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
-                    let grid_url = cli
-                        .grid_url
-                        .clone()
-                        .or(existing.grid_url.clone())
-                        .unwrap_or_else(|| DEFAULT_GRID_BASE_URL.to_string());
-                    let login = run_browser_pkce_login(
-                        &auth_url,
-                        scope.as_deref(),
-                        Some(&grid_url),
-                        !*no_browser,
-                        *timeout,
-                    )
-                    .await?;
-                    let entry = ProfileEntry {
-                        api_key: None,
-                        grid_token: existing.grid_token,
-                        access_token: Some(login.token.access_token.clone()),
-                        refresh_token: login.token.refresh_token.clone(),
-                        oauth_client_id: Some(login.client_id.clone()),
-                        client_id: None,
-                        client_secret: None,
-                        oidc_provider: None,
-                        base_url: cli.base_url.clone().or(existing.base_url),
-                        grid_url: cli.grid_url.clone().or(existing.grid_url),
-                        auth_url: Some(auth_url),
-                        org_id: cli.org_id.clone().or(existing.org_id),
-                    };
-                    stored.active_profile = active_pname.clone();
-                    stored.profiles.insert(active_pname.clone(), entry);
-                    let saved = save_config(&stored)?;
-                    serde_json::json!({
-                        "status": "authenticated",
-                        "authMethod": "oauth_pkce_browser",
-                        "profile": active_pname,
-                        "configPath": saved.display().to_string(),
-                        "clientId": login.client_id,
-                        "redirectUri": login.redirect_uri,
-                        "accessTokenMasked": mask_secret(&login.token.access_token),
-                        "hasRefreshToken": login.token.refresh_token.as_deref().is_some_and(|s| !s.is_empty()),
-                        "expiresIn": login.token.expires_in,
-                    })
-                } else {
-                    if key.is_none()
-                        && !(client_id.is_some()
-                            && (client_secret.is_some() || oidc_provider.is_some()))
-                    {
-                        return Err(ClientError::Config(
-                            "Provide --browser, --key, or --client-id with --client-secret / --oidc-provider"
-                                .to_string(),
-                        ));
-                    }
-                    let entry = ProfileEntry {
-                        api_key: key.clone(),
-                        grid_token: None,
-                        access_token: None,
-                        refresh_token: None,
-                        oauth_client_id: None,
-                        client_id: client_id.clone(),
-                        client_secret: client_secret.clone(),
-                        oidc_provider: oidc_provider.clone(),
-                        base_url: cli.base_url.clone(),
-                        grid_url: cli.grid_url.clone(),
-                        auth_url: cli.auth_url.clone(),
-                        org_id: cli.org_id.clone(),
-                    };
-                    let method = entry.auth_method_label();
-                    stored.active_profile = active_pname.clone();
-                    stored.profiles.insert(active_pname.clone(), entry);
-                    let saved = save_config(&stored)?;
-                    serde_json::json!({
-                        "status": "authenticated",
-                        "authMethod": method,
-                        "profile": active_pname,
-                        "configPath": saved.display().to_string(),
-                        "apiKeyMasked": key.as_deref().map(mask_secret),
-                        "clientId": client_id,
-                        "clientSecretMasked": client_secret.as_deref().map(mask_secret),
-                        "oidcProvider": oidc_provider,
-                    })
+        Commands::Login {
+            key,
+            client_id,
+            client_secret,
+            oidc_provider,
+            browser,
+            no_browser,
+            timeout,
+            scope,
+        }
+        | Commands::Auth {
+            action:
+                AuthAction::Login {
+                    key,
+                    client_id,
+                    client_secret,
+                    oidc_provider,
+                    browser,
+                    no_browser,
+                    timeout,
+                    scope,
+                },
+        } => {
+            if *browser {
+                let existing = stored
+                    .profiles
+                    .get(&active_pname)
+                    .cloned()
+                    .unwrap_or_default();
+                let auth_url = cli
+                    .auth_url
+                    .clone()
+                    .or(existing.auth_url.clone())
+                    .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
+                let grid_url = cli
+                    .grid_url
+                    .clone()
+                    .or(existing.grid_url.clone())
+                    .unwrap_or_else(|| DEFAULT_GRID_BASE_URL.to_string());
+                let login = run_browser_pkce_login(
+                    &auth_url,
+                    scope.as_deref(),
+                    Some(&grid_url),
+                    !*no_browser,
+                    *timeout,
+                )
+                .await?;
+                let entry = ProfileEntry {
+                    api_key: None,
+                    grid_token: existing.grid_token,
+                    access_token: Some(login.token.access_token.clone()),
+                    refresh_token: login.token.refresh_token.clone(),
+                    oauth_client_id: Some(login.client_id.clone()),
+                    client_id: None,
+                    client_secret: None,
+                    oidc_provider: None,
+                    base_url: cli.base_url.clone().or(existing.base_url),
+                    grid_url: cli.grid_url.clone().or(existing.grid_url),
+                    auth_url: Some(auth_url),
+                    org_id: cli.org_id.clone().or(existing.org_id),
+                };
+                stored.active_profile = active_pname.clone();
+                stored.profiles.insert(active_pname.clone(), entry);
+                let saved = save_config(&stored)?;
+                serde_json::json!({
+                    "status": "authenticated",
+                    "authMethod": "oauth_pkce_browser",
+                    "profile": active_pname,
+                    "configPath": saved.display().to_string(),
+                    "clientId": login.client_id,
+                    "redirectUri": login.redirect_uri,
+                    "accessTokenMasked": mask_secret(&login.token.access_token),
+                    "hasRefreshToken": login.token.refresh_token.as_deref().is_some_and(|s| !s.is_empty()),
+                    "expiresIn": login.token.expires_in,
+                })
+            } else {
+                if key.is_none()
+                    && !(client_id.is_some()
+                        && (client_secret.is_some() || oidc_provider.is_some()))
+                {
+                    return Err(ClientError::Config(
+                        "Provide --browser, --key, or --client-id with --client-secret / --oidc-provider"
+                            .to_string(),
+                    ));
                 }
+                let entry = ProfileEntry {
+                    api_key: key.clone(),
+                    grid_token: None,
+                    access_token: None,
+                    refresh_token: None,
+                    oauth_client_id: None,
+                    client_id: client_id.clone(),
+                    client_secret: client_secret.clone(),
+                    oidc_provider: oidc_provider.clone(),
+                    base_url: cli.base_url.clone(),
+                    grid_url: cli.grid_url.clone(),
+                    auth_url: cli.auth_url.clone(),
+                    org_id: cli.org_id.clone(),
+                };
+                let method = entry.auth_method_label();
+                stored.active_profile = active_pname.clone();
+                stored.profiles.insert(active_pname.clone(), entry);
+                let saved = save_config(&stored)?;
+                serde_json::json!({
+                    "status": "authenticated",
+                    "authMethod": method,
+                    "profile": active_pname,
+                    "configPath": saved.display().to_string(),
+                    "apiKeyMasked": key.as_deref().map(mask_secret),
+                    "clientId": client_id,
+                    "clientSecretMasked": client_secret.as_deref().map(mask_secret),
+                    "oidcProvider": oidc_provider,
+                })
             }
+        }
+        Commands::Auth { action } => match action {
+            AuthAction::Login { .. } => unreachable!(),
             AuthAction::Status => {
                 let entry = stored.profiles.get(&active_pname);
                 serde_json::json!({
@@ -1347,6 +1339,15 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                             .await?
                     }
                 },
+                other => {
+                    let (val, exit_override) = clusters_cmd::handle_extended_cluster_action(
+                        &client,
+                        other,
+                        idem_key.as_deref(),
+                    )
+                    .await?;
+                    return Ok(CommandOutcome::Value(val, exit_override));
+                }
             }
         }
         Commands::Sandbox { action } => {
@@ -1741,9 +1742,133 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 }
             }
         }
+        Commands::Bench { action } => {
+            let (val, exit_override) = bench_cmd::handle_bench_action(
+                || build_client(&cli, &stored),
+                action,
+                idem_key.as_deref(),
+            )
+            .await?;
+            return Ok(CommandOutcome::Value(val, exit_override));
+        }
+        Commands::Api {
+            host,
+            method,
+            path,
+            query,
+            data,
+        } => {
+            let client = build_client(&cli, &stored)?;
+            bench_cmd::handle_api_command(
+                &client,
+                host,
+                method,
+                path,
+                query,
+                data.as_deref(),
+                idem_key.as_deref(),
+            )
+            .await?
+        }
+        Commands::Status { public } => {
+            let client = build_client(&cli, &stored)?;
+            client.get_status(*public).await?
+        }
+        Commands::Capabilities { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_capabilities(&client, action).await?
+        }
+        Commands::Env { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_env(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Grants { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_grants(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Marketplace { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_marketplace(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Mcp { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_mcp(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Onboarding { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_onboarding(&client, action).await?
+        }
+        Commands::Policy { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_policy(&client, action).await?
+        }
+        Commands::Qualify { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_qualify(&client, action).await?
+        }
+        Commands::Architect { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_architect(&client, action).await?
+        }
+        Commands::Studio { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_studio(&client, action).await?
+        }
+        Commands::Reimaginer { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_reimaginer(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Reseller { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_reseller(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Secops { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_secops(&client, action).await?
+        }
+        Commands::Settings { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_settings(&client, action).await?
+        }
+        Commands::Support { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_support(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Traces { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_traces(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Tunnel { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_tunnel(&client, action).await?
+        }
+        Commands::Vault { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_vault(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::VectorMaps { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_vector_maps(&client, action).await?
+        }
+        Commands::Webhooks { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_webhooks(&client, action).await?
+        }
+        Commands::Yield { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_yield(&client, action).await?
+        }
+        Commands::Pods { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_pods(&client, action, idem_key.as_deref()).await?
+        }
+        Commands::Evaluators { action } => {
+            let client = build_client(&cli, &stored)?;
+            platform_cmds::handle_evaluators(&client, action, idem_key.as_deref()).await?
+        }
     };
 
-    Ok(CommandOutcome::Value(value))
+    Ok(CommandOutcome::Value(value, None))
 }
 
 #[tokio::main]
@@ -1764,14 +1889,16 @@ async fn main() -> ExitCode {
     let out_fmt = cli.output;
     let fields = cli.fields.clone();
     match run(cli).await {
-        Ok(CommandOutcome::Value(value)) => {
+        Ok(CommandOutcome::Value(value, exit_override)) => {
             let awaiting = value
                 .get("awaitingOwnerAgreement")
                 .and_then(|v| v.as_bool())
                 == Some(true);
             let projected = project_fields(&value, fields.as_deref());
             println!("{}", format_value(&projected, out_fmt));
-            if awaiting {
+            if let Some(code) = exit_override {
+                ExitCode::from(code as u8)
+            } else if awaiting {
                 ExitCode::from(CliExitCode::AwaitingOwnerAgreement as u8)
             } else {
                 ExitCode::from(CliExitCode::Ok as u8)
@@ -2268,7 +2395,7 @@ mod tests {
         ])
         .unwrap();
         let out_offline = match run(cli_offline).await.unwrap() {
-            CommandOutcome::Value(v) => v,
+            CommandOutcome::Value(v, _) => v,
             CommandOutcome::Streamed => panic!("expected value"),
         };
         assert_eq!(out_offline["status"], "ok");
@@ -2287,7 +2414,7 @@ mod tests {
         ])
         .unwrap();
         let out_live = match run(cli_live).await.unwrap() {
-            CommandOutcome::Value(v) => v,
+            CommandOutcome::Value(v, _) => v,
             CommandOutcome::Streamed => panic!("expected value"),
         };
         assert_eq!(out_live["status"], "ok");
@@ -2390,16 +2517,16 @@ mod tests {
             );
         }
 
-        // Python-only command handoff prints actionable `uvx fwdi ...` guidance
+        // Python-only command handoff prints actionable `uvx fwdi ...` guidance for the local emulator
         let handoff = find_python_only_handoff(&[
             "fwdi".to_string(),
             "--output".to_string(),
             "json".to_string(),
-            "reimaginer".to_string(),
-            "workspace".to_string(),
+            "local".to_string(),
+            "start".to_string(),
         ])
-        .expect("expected handoff for reimaginer");
-        assert!(handoff.contains("uvx fwdi reimaginer workspace"));
+        .expect("expected handoff for local");
+        assert!(handoff.contains("uvx fwdi local start"));
         assert!(
             find_python_only_handoff(&[
                 "fwdi".to_string(),

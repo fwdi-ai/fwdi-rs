@@ -16,6 +16,7 @@ pub enum CliExitCode {
     Transient = 8,
     Timeout = 9,
     AwaitingOwnerAgreement = 20,
+    Incomplete = 22,
 }
 
 impl CliExitCode {

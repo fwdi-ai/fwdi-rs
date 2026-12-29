@@ -13,7 +13,9 @@ name = "fwdi"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
 clap.workspace = true
+fwdi-bench = { version = "0.2.3", path = "../fwdi-bench" }
 fwdi-client = { version = "0.2.3", path = "../fwdi-client" }
 reqwest.workspace = true
 serde.workspace = true
