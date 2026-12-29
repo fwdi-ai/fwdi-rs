@@ -7868,28 +7868,46 @@ pub async fn execute_mapped(
     match spec.kind {
         DispatchKind::LocalDelegate => {
             let tail: Vec<&str> = raw_argv.iter().skip(1).map(String::as_str).collect();
-            let status = ProcessCommand::new("uvx")
-                .arg("fwdi")
-                .args(&tail)
-                .status()
-                .or_else(|_| {
-                    ProcessCommand::new("python3")
-                        .args(["-m", "fwdi"])
-                        .args(&tail)
-                        .status()
-                })
-                .map_err(|e| {
-                    ClientError::Config(format!(
-                        "Local Python emulator (`fwdi local`) requires `uvx fwdi` or `python3 -m fwdi`: {e}"
-                    ))
-                })?;
-            if !status.success() {
-                return Err(ClientError::Config(format!(
-                    "Local command exited with status {}",
-                    status.code().unwrap_or(1)
-                )));
+            let mut candidates: Vec<(String, Vec<&str>)> = Vec::new();
+            if let Ok(custom) = std::env::var("FWDI_PYTHON") {
+                let trimmed = custom.trim().to_string();
+                if !trimmed.is_empty() {
+                    candidates.push((trimmed, vec!["-m", "fwdi.local_cli"]));
+                }
             }
-            Ok(serde_json::json!({"ok": true, "delegated": "python_local"}))
+            if candidates.is_empty() {
+                for py in ["python3", "python"] {
+                    let probe = ProcessCommand::new(py)
+                        .args(["-c", "import fwdi.local_cli"])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                    if probe.map(|s| s.success()).unwrap_or(false) {
+                        candidates.push((py.to_string(), vec!["-m", "fwdi.local_cli"]));
+                        break;
+                    }
+                }
+                candidates.push(("uvx".to_string(), vec!["fwdi"]));
+                candidates.push(("python3".to_string(), vec!["-m", "fwdi.local_cli"]));
+            }
+            let mut last_err = String::new();
+            for (prog, prefix) in candidates {
+                match ProcessCommand::new(&prog)
+                    .args(&prefix)
+                    .args(&tail)
+                    .status()
+                {
+                    Ok(status) => {
+                        std::process::exit(status.code().unwrap_or(1));
+                    }
+                    Err(e) => {
+                        last_err = format!("{prog}: {e}");
+                    }
+                }
+            }
+            Err(ClientError::Config(format!(
+                "Local Python emulator (`fwdi local`) requires `fwdi` Python SDK (`pip install fwdi` or `uvx fwdi`). Last error: {last_err}"
+            )))
         }
         DispatchKind::ExecCredential => {
             let token = resolved_bearer_token

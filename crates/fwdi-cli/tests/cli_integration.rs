@@ -736,3 +736,58 @@ fn binary_rfc8628_device_login_and_switch_org_refresh_work_end_to_end() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn binary_local_delegate_honors_fwdi_python_and_emits_single_json_document() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = std::env::temp_dir().join(format!("fwdi-local-delegate-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let args_log = dir.join("args.txt");
+    let fake_python = dir.join("fake-python");
+    std::fs::write(
+        &fake_python,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\nprintf '{{\"decision\":\"allow\",\"allowed\":true}}\\n'\nexit 0\n",
+            args_log.display()
+        ),
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(&fake_python).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&fake_python, perms).unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("FWDI_PYTHON", &fake_python)
+        .args(["local", "guardrails", "test", "--text", "Verify clause 1.1"])
+        .output()
+        .unwrap();
+
+    assert!(
+        out.status.success(),
+        "fwdi local failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Output must be a single valid JSON document (no trailing second JSON object appended by Rust).
+    let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "Expected single JSON document, got parse error {e}; stdout={}",
+            String::from_utf8_lossy(&out.stdout)
+        )
+    });
+    assert_eq!(parsed["decision"], "allow");
+    assert_eq!(parsed["allowed"], true);
+
+    let captured = std::fs::read_to_string(&args_log).unwrap();
+    assert!(
+        captured.starts_with("-m fwdi.local_cli local guardrails test --text Verify clause 1.1"),
+        "unexpected delegated args: {captured}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
