@@ -1866,6 +1866,12 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             let client = build_client(&cli, &stored)?;
             platform_cmds::handle_evaluators(&client, action, idem_key.as_deref()).await?
         }
+        Commands::Reservations { action } => {
+            let client = build_client(&cli, &stored)?;
+            let (val, exit_override) =
+                clusters_cmd::handle_reservations_action(&client, action).await?;
+            return Ok(CommandOutcome::Value(val, exit_override));
+        }
     };
 
     Ok(CommandOutcome::Value(value, None))

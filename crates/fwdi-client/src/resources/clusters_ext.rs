@@ -1402,6 +1402,79 @@ impl ForwardClient {
         Ok(data)
     }
 
+    // ---- Capacity Reservations (`GET/POST /v1/reservations*`) ----
+
+    pub async fn list_reservations(
+        &self,
+        status: Option<&str>,
+        region: Option<&str>,
+        accelerator_type: Option<&str>,
+        limit: Option<u32>,
+        after: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let mut query = Vec::new();
+        if let Some(s) = status.map(str::trim).filter(|s| !s.is_empty()) {
+            query.push(("status".to_string(), s.to_string()));
+        }
+        if let Some(r) = region.map(str::trim).filter(|s| !s.is_empty()) {
+            query.push(("region".to_string(), r.to_string()));
+        }
+        if let Some(a) = accelerator_type.map(str::trim).filter(|s| !s.is_empty()) {
+            query.push(("accelerator_type".to_string(), a.to_string()));
+        }
+        if let Some(lim) = limit {
+            query.push(("limit".to_string(), lim.to_string()));
+        }
+        if let Some(cur) = after.map(str::trim).filter(|s| !s.is_empty()) {
+            query.push(("after".to_string(), cur.to_string()));
+        }
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                "/v1/reservations",
+                &query,
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_reservation(
+        &self,
+        reservation_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let rid = encode_path_segment(reservation_id, "reservation_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/reservations/{rid}"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn check_reservation_capacity(
+        &self,
+        reservation_id: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, ClientError> {
+        let rid = encode_path_segment(reservation_id, "reservation_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/reservations/{rid}/check"),
+                &[],
+                Some(body),
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
     // ---- Generic Contract-Driven Request (`fwdi api`) with Forward-Host Credential Guard ----
 
     pub async fn raw_api_request(

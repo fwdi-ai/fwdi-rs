@@ -336,6 +336,12 @@ pub enum Commands {
         #[command(subcommand)]
         action: EvaluatorsAction,
     },
+    /// Inspect pre-reserved Dedicated AI Cluster Capacity Reservations and check remaining capacity
+    #[command(alias = "cr")]
+    Reservations {
+        #[command(subcommand)]
+        action: ReservationsAction,
+    },
     /// Emit machine-readable clap CLI schema JSON for documentation generation
     #[command(hide = true, name = "_cli-schema")]
     ExportCliSchema,
@@ -812,17 +818,77 @@ pub enum ClustersAction {
     Catalog,
     /// Inspect regional shared storage availability for Dedicated AI Clusters
     StorageAvailability,
-    /// Request a deterministic Dedicated AI Cluster quote
+    /// Request a deterministic Dedicated AI Cluster quote (supports --reservation or --spec)
     Quote {
-        /// Inline JSON object or path to a JSON spec file
+        /// Accelerator SKU (e.g. b200, h200, h100, a100, l4)
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        gpu: Option<String>,
+        /// Number of accelerators
+        #[arg(long = "gpus", alias = "xpu-count")]
+        gpus: Option<u32>,
+        /// Cloud region (e.g. us-central1)
         #[arg(long)]
-        spec: String,
+        region: Option<String>,
+        /// Contract term in months (default: 1)
+        #[arg(long)]
+        term_months: Option<u32>,
+        /// Owned Capacity Reservation ID (cr_...) to bind & validate against
+        #[arg(long = "reservation", alias = "reservation-id")]
+        reservation_id: Option<String>,
+        /// Optional provider reservation name
+        #[arg(long)]
+        reservation_name: Option<String>,
+        /// Reservation lock mode: specific_locked, full_lock, or unlocked_shared
+        #[arg(long, value_parser = ["specific_locked", "full_lock", "unlocked_shared"])]
+        reservation_lock_mode: Option<String>,
+        /// Optional storage tier
+        #[arg(long)]
+        storage_tier: Option<String>,
+        /// Optional Managed Lustre capacity in GiB
+        #[arg(long)]
+        lustre_gib: Option<u64>,
+        /// Optional inline JSON object or path to a JSON spec file (merged with explicit flags)
+        #[arg(long)]
+        spec: Option<String>,
     },
-    /// Provision a new Dedicated AI Cluster from a JSON spec
+    /// Provision a new Dedicated AI Cluster (directly via flags, tagged to --reservation, or from --spec)
     Create {
-        /// Inline JSON object or path to a JSON spec file
+        /// Human-friendly Dedicated AI Cluster name
         #[arg(long)]
-        spec: String,
+        name: Option<String>,
+        /// Accelerator SKU (e.g. b200, h200, h100, a100, l4)
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        gpu: Option<String>,
+        /// Number of accelerators
+        #[arg(long = "gpus", alias = "xpu-count")]
+        gpus: Option<u32>,
+        /// Cloud region (e.g. us-central1)
+        #[arg(long)]
+        region: Option<String>,
+        /// Contract term in months (default: 1)
+        #[arg(long)]
+        term_months: Option<u32>,
+        /// Owned Capacity Reservation ID (cr_...) to tag & deduct capacity from
+        #[arg(long = "reservation", alias = "reservation-id")]
+        reservation_id: Option<String>,
+        /// Optional provider reservation name
+        #[arg(long)]
+        reservation_name: Option<String>,
+        /// Reservation lock mode: specific_locked, full_lock, or unlocked_shared
+        #[arg(long, value_parser = ["specific_locked", "full_lock", "unlocked_shared"])]
+        reservation_lock_mode: Option<String>,
+        /// Optional commercial contract ID
+        #[arg(long)]
+        contract_id: Option<String>,
+        /// Optional storage tier
+        #[arg(long)]
+        storage_tier: Option<String>,
+        /// Optional Managed Lustre capacity in GiB
+        #[arg(long)]
+        lustre_gib: Option<u64>,
+        /// Optional inline JSON object or path to a JSON spec file (merged with explicit flags)
+        #[arg(long)]
+        spec: Option<String>,
     },
     /// Delete a Dedicated AI Cluster (requires --yes)
     Delete {
@@ -1809,5 +1875,34 @@ pub enum BenchAction {
         /// Verify payload digest and statement integrity locally without contacting the server
         #[arg(long, default_value_t = false)]
         offline: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReservationsAction {
+    /// List pre-reserved Capacity Reservations owned by your organization
+    List {
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        region: Option<String>,
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        accelerator_type: Option<String>,
+        #[arg(long)]
+        limit: Option<u32>,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Inspect a single Capacity Reservation including available GPUs and bound clusters
+    Get { reservation_id: String },
+    /// Preflight check whether a GPU allocation fits inside a Capacity Reservation
+    Check {
+        reservation_id: String,
+        #[arg(long = "gpus")]
+        gpu_count: u32,
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        accelerator_type: Option<String>,
+        #[arg(long)]
+        region: Option<String>,
     },
 }

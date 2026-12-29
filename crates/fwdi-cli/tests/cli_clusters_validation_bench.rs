@@ -340,6 +340,7 @@ fn cli_schema_exports_all_50_native_top_level_commands() {
         "yield",
         "pods",
         "evaluators",
+        "reservations",
     ] {
         assert!(
             names.contains(&expected),
