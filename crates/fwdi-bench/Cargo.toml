@@ -1,5 +1,6 @@
 [package]
 name = "fwdi-bench"
+publish = false
 description = "Standalone GPU, NCCL, NVMe/Storage & Hardware Qualification Engine for Forward Intelligence"
 version.workspace = true
 edition.workspace = true
