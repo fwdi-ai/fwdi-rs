@@ -2,7 +2,7 @@ use crate::commands::{
     ClusterAccessAction, ClusterAddonsAction, ClusterAuditConfigAction, ClusterGrafanaAction,
     ClusterHardwareFaultsAction, ClusterHealthChecksAction, ClusterPrivateLinksAction,
     ClusterSshAction, ClusterStorageAction, ClusterUpgradeAction, ClusterValidationAction,
-    ClustersAction,
+    ClustersAction, ReservationsAction,
 };
 use crate::config::{load_json_arg, sha256_hex};
 use base64::Engine as _;
@@ -76,12 +76,118 @@ pub async fn handle_extended_cluster_action(
         ClustersAction::StorageAvailability => {
             Ok((client.get_cluster_storage_availability().await?, None))
         }
-        ClustersAction::Quote { spec } => {
-            let body = load_json_arg(spec)?;
+        ClustersAction::Quote {
+            gpu,
+            gpus,
+            region,
+            term_months,
+            reservation_id,
+            reservation_name,
+            reservation_lock_mode,
+            storage_tier,
+            lustre_gib,
+            spec,
+        } => {
+            let mut body = match spec {
+                Some(raw) => load_json_arg(raw)?,
+                None => serde_json::json!({}),
+            };
+            if let Some(obj) = body.as_object_mut() {
+                if let Some(g) = gpu {
+                    obj.insert(
+                        "acceleratorType".to_string(),
+                        serde_json::json!(g.to_ascii_lowercase()),
+                    );
+                }
+                if let Some(n) = gpus {
+                    obj.insert("xpuCount".to_string(), serde_json::json!(n));
+                }
+                if let Some(r) = region {
+                    obj.insert("region".to_string(), serde_json::json!(r));
+                }
+                if let Some(tm) = term_months {
+                    obj.insert("termMonths".to_string(), serde_json::json!(tm));
+                } else if !obj.contains_key("termMonths") && !obj.contains_key("term_months") {
+                    obj.insert("termMonths".to_string(), serde_json::json!(1));
+                }
+                if let Some(rid) = reservation_id {
+                    obj.insert("reservationId".to_string(), serde_json::json!(rid));
+                }
+                if let Some(rn) = reservation_name {
+                    obj.insert("reservationName".to_string(), serde_json::json!(rn));
+                }
+                if let Some(lm) = reservation_lock_mode {
+                    obj.insert("reservationLockMode".to_string(), serde_json::json!(lm));
+                }
+                if let Some(st) = storage_tier {
+                    obj.insert("storageTier".to_string(), serde_json::json!(st));
+                }
+                if let Some(lg) = lustre_gib {
+                    obj.insert("lustreCapacityGib".to_string(), serde_json::json!(lg));
+                    obj.insert("lustreEnabled".to_string(), serde_json::json!(true));
+                }
+            }
             Ok((client.quote_cluster(&body).await?, None))
         }
-        ClustersAction::Create { spec } => {
-            let body = load_json_arg(spec)?;
+        ClustersAction::Create {
+            name,
+            gpu,
+            gpus,
+            region,
+            term_months,
+            reservation_id,
+            reservation_name,
+            reservation_lock_mode,
+            contract_id,
+            storage_tier,
+            lustre_gib,
+            spec,
+        } => {
+            let mut body = match spec {
+                Some(raw) => load_json_arg(raw)?,
+                None => serde_json::json!({}),
+            };
+            if let Some(obj) = body.as_object_mut() {
+                if let Some(nm) = name {
+                    obj.insert("name".to_string(), serde_json::json!(nm));
+                }
+                if let Some(g) = gpu {
+                    obj.insert(
+                        "acceleratorType".to_string(),
+                        serde_json::json!(g.to_ascii_lowercase()),
+                    );
+                }
+                if let Some(n) = gpus {
+                    obj.insert("xpuCount".to_string(), serde_json::json!(n));
+                }
+                if let Some(r) = region {
+                    obj.insert("region".to_string(), serde_json::json!(r));
+                }
+                if let Some(tm) = term_months {
+                    obj.insert("termMonths".to_string(), serde_json::json!(tm));
+                } else if !obj.contains_key("termMonths") && !obj.contains_key("term_months") {
+                    obj.insert("termMonths".to_string(), serde_json::json!(1));
+                }
+                if let Some(rid) = reservation_id {
+                    obj.insert("reservationId".to_string(), serde_json::json!(rid));
+                }
+                if let Some(rn) = reservation_name {
+                    obj.insert("reservationName".to_string(), serde_json::json!(rn));
+                }
+                if let Some(lm) = reservation_lock_mode {
+                    obj.insert("reservationLockMode".to_string(), serde_json::json!(lm));
+                }
+                if let Some(cid) = contract_id {
+                    obj.insert("oikosContractId".to_string(), serde_json::json!(cid));
+                }
+                if let Some(st) = storage_tier {
+                    obj.insert("storageTier".to_string(), serde_json::json!(st));
+                }
+                if let Some(lg) = lustre_gib {
+                    obj.insert("lustreCapacityGib".to_string(), serde_json::json!(lg));
+                    obj.insert("lustreEnabled".to_string(), serde_json::json!(true));
+                }
+            }
             Ok((client.create_cluster(&body, idem_key).await?, None))
         }
         ClustersAction::Delete { cluster_id, yes } => {
@@ -779,6 +885,62 @@ async fn handle_health_checks_action(
                 format_export_result(&bytes, &ct, export_format, out.as_deref())?,
                 None,
             ))
+        }
+    }
+}
+
+pub async fn handle_reservations_action(
+    client: &ForwardClient,
+    action: &ReservationsAction,
+) -> Result<(serde_json::Value, Option<CliExitCode>), ClientError> {
+    match action {
+        ReservationsAction::List {
+            status,
+            region,
+            accelerator_type,
+            limit,
+            after,
+        } => Ok((
+            client
+                .list_reservations(
+                    status.as_deref(),
+                    region.as_deref(),
+                    accelerator_type.as_deref(),
+                    *limit,
+                    after.as_deref(),
+                )
+                .await?,
+            None,
+        )),
+        ReservationsAction::Get { reservation_id } => {
+            Ok((client.get_reservation(reservation_id).await?, None))
+        }
+        ReservationsAction::Check {
+            reservation_id,
+            gpu_count,
+            accelerator_type,
+            region,
+        } => {
+            let mut body = serde_json::json!({ "gpuCount": gpu_count });
+            if let Some(a) = accelerator_type {
+                body["acceleratorType"] = serde_json::json!(a);
+            }
+            if let Some(r) = region {
+                body["region"] = serde_json::json!(r);
+            }
+            let res = client
+                .check_reservation_capacity(reservation_id, &body)
+                .await?;
+            let eligible = res
+                .get("eligible")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let exit = if eligible {
+                Some(CliExitCode::Ok)
+            } else {
+                Some(CliExitCode::Conflict)
+            };
+            Ok((res, exit))
         }
     }
 }
