@@ -1,6 +1,9 @@
 use crate::config::load_json_arg;
-use clap::Subcommand;
-use fwdi_client::{ClientError, ForwardClient};
+use clap::{Args, Subcommand};
+use fwdi_client::{
+    ClientError, ForwardClient, validate_cidr_allowlist, validate_compute_pod_create_allowlists,
+};
+use std::path::Path;
 
 #[derive(Debug, Subcommand)]
 pub enum CapabilitiesAction {
@@ -504,31 +507,242 @@ pub enum YieldAction {
     },
 }
 
+pub fn parse_memory_gib(raw: &str) -> Result<u32, String> {
+    let trimmed = raw.trim();
+    let numeric = trimmed
+        .strip_suffix("GiB")
+        .or_else(|| trimmed.strip_suffix("gib"))
+        .or_else(|| trimmed.strip_suffix("GB"))
+        .or_else(|| trimmed.strip_suffix("gb"))
+        .or_else(|| trimmed.strip_suffix('G'))
+        .or_else(|| trimmed.strip_suffix('g'))
+        .unwrap_or(trimmed);
+    let val: u32 = numeric.parse().map_err(|_| {
+        format!(
+            "Invalid --memory-gib value {raw:?}; expected positive integer GiB (e.g. 16 or 16G)"
+        )
+    })?;
+    if val == 0 {
+        return Err("--memory-gib must be >= 1".to_string());
+    }
+    Ok(val)
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PodTunnelsAction {
+    /// List active HTTPS/TCP tunnels bound to a Compute Pod
+    List { pod_id: String },
+    /// Publish an HTTPS or IP-allowlisted raw TCP tunnel for a Compute Pod port
+    Create {
+        pod_id: String,
+        /// Target container port (1..=65535)
+        #[arg(long)]
+        port: u16,
+        /// Tunnel protocol: http, https, or tcp
+        #[arg(long, default_value = "http", value_parser = ["http", "https", "tcp"])]
+        protocol: String,
+        /// Access control for HTTP(S) tunnels: org (default) or public
+        #[arg(long, default_value = "org", value_parser = ["org", "public"])]
+        auth: String,
+        /// Allowed client IPv4/IPv6 CIDR (required for --protocol tcp, repeatable)
+        #[arg(long = "allow-cidr")]
+        allow_cidrs: Vec<String>,
+    },
+}
+
+#[derive(Debug, Default, Args)]
+pub struct CreatePodArgs {
+    /// Inline JSON object or path to a JSON spec file (merged with explicit flags)
+    #[arg(long)]
+    pub spec: Option<String>,
+    /// OCI container image reference
+    #[arg(long)]
+    pub image: Option<String>,
+    /// Optional Compute Pod name
+    #[arg(long)]
+    pub name: Option<String>,
+    /// Private registry image pull secret reference (repeatable)
+    #[arg(long = "image-pull-secret")]
+    pub image_pull_secrets: Vec<String>,
+    /// Compute kind: gpu (default) or cpu
+    #[arg(long, value_parser = ["gpu", "cpu"])]
+    pub kind: Option<String>,
+    /// GPU or CPU SKU ID (for example l4, b200, h100, cpu_arm64)
+    #[arg(long)]
+    pub sku: Option<String>,
+    /// Number of GPUs (for --kind gpu)
+    #[arg(long)]
+    pub gpu_count: Option<u32>,
+    /// Number of vCPUs
+    #[arg(long)]
+    pub vcpus: Option<u32>,
+    /// Memory in GiB (for example 16 or 16G)
+    #[arg(long, value_parser = parse_memory_gib)]
+    pub memory_gib: Option<u32>,
+    /// CPU architecture: amd64 or arm64
+    #[arg(long, value_parser = ["amd64", "arm64"])]
+    pub arch: Option<String>,
+    /// Ephemeral scratch disk size in GiB
+    #[arg(long = "ephemeral-disk-gib", alias = "disk-gib")]
+    pub ephemeral_disk_gib: Option<u32>,
+    /// Capacity type: spot (default), on_demand, flex_start, elastic_yield, or auto_cheapest
+    #[arg(long, value_parser = ["spot", "on_demand", "flex_start", "elastic_yield", "auto_cheapest"])]
+    pub capacity: Option<String>,
+    /// Spot preemption interruption policy (default: terminate)
+    #[arg(long, value_parser = ["terminate", "requeue", "checkpoint_and_requeue"])]
+    pub interruption_policy: Option<String>,
+    /// Maximum hourly USD price bid (maxHourlyPriceUsd)
+    #[arg(long)]
+    pub max_price: Option<f64>,
+    /// Signed dynamic Spot price quote token from `fwdi pods availability`
+    #[arg(long)]
+    pub price_quote_token: Option<String>,
+    /// Allow automatic fallback to On-Demand when Spot capacity is unavailable
+    #[arg(long, default_value_t = false)]
+    pub allow_fallback_to_on_demand: bool,
+    /// Preferred cloud provider: any, gcp, aws, or owned
+    #[arg(long, value_parser = ["any", "gcp", "aws", "owned"])]
+    pub cloud: Option<String>,
+    /// Data residency fence: us_only, eu_gdpr, br_lgpd, apac, or global
+    #[arg(long, value_parser = ["us_only", "eu_gdpr", "br_lgpd", "apac", "global"])]
+    pub residency: Option<String>,
+    /// Target region or `auto`
+    #[arg(long)]
+    pub region: Option<String>,
+    /// Optional entrypoint override (repeatable; omit to honor native OCI ENTRYPOINT/CMD)
+    #[arg(long = "command")]
+    pub command: Vec<String>,
+    /// Container argument passed in `args` (repeatable)
+    #[arg(long = "arg")]
+    pub args: Vec<String>,
+    /// Environment variable `KEY=VAL` (repeatable)
+    #[arg(long = "env")]
+    pub env: Vec<String>,
+    /// Secret reference `ENV=SECRET` or `ENV=SECRET:KEY` (repeatable)
+    #[arg(long = "secret-ref")]
+    pub secret_refs: Vec<String>,
+    /// Port spec (repeatable): `8000`, `8000:http:org`, `8000:http:public`, or `5432:tcp:203.0.113.7/32`
+    #[arg(long = "port")]
+    pub ports: Vec<String>,
+    /// Persistent volume mount `VOL_ID:/mount[:ro|rw]` (repeatable)
+    #[arg(long = "volume")]
+    pub volumes: Vec<String>,
+    /// Enable dedicated regional SSH access (requires --ssh-allow-cidr unless provided in --spec)
+    #[arg(long, default_value_t = false)]
+    pub ssh: bool,
+    /// SSH public key string or `.pub` file path (implies --ssh)
+    #[arg(long = "ssh-key")]
+    pub ssh_key: Option<String>,
+    /// Allowed client IPv4/IPv6 CIDR for SSH access (repeatable, e.g. 203.0.113.7/32)
+    #[arg(long = "ssh-allow-cidr")]
+    pub ssh_allow_cidrs: Vec<String>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum PodsAction {
-    List,
-    Create {
+    /// Inspect live worldwide GPU and CPU Spot & On-Demand availability (`GET /v1/compute/availability`)
+    Availability {
+        /// Filter by compute kind: gpu, cpu, or all
+        #[arg(long, value_parser = ["gpu", "cpu", "all"])]
+        kind: Option<String>,
+        /// Filter by capacity type: spot, on_demand, flex_start, or all
+        #[arg(long, value_parser = ["spot", "on_demand", "flex_start", "all"])]
+        capacity: Option<String>,
+        /// Filter by cloud provider: any, gcp, aws, or owned
+        #[arg(long, value_parser = ["any", "gcp", "aws", "owned"])]
+        cloud: Option<String>,
+        /// Filter by data residency fence: us_only, eu_gdpr, br_lgpd, apac, or global
+        #[arg(long, value_parser = ["us_only", "eu_gdpr", "br_lgpd", "apac", "global"])]
+        residency: Option<String>,
+        /// Filter by GPU or CPU SKU ID (for example l4, h100, b200, cpu_arm64)
         #[arg(long)]
-        spec: String,
+        sku: Option<String>,
+        /// Return only currently available offers
+        #[arg(long, default_value_t = false)]
+        available_only: bool,
     },
-    Get {
-        pod_id: String,
+    /// List Forward Compute Pods in the active organization
+    List {
+        /// Filter by pod status
+        #[arg(long)]
+        status: Option<String>,
+        /// Filter by compute kind: gpu or cpu
+        #[arg(long, value_parser = ["gpu", "cpu"])]
+        kind: Option<String>,
+        /// Filter by capacity type
+        #[arg(long, value_parser = ["spot", "on_demand", "flex_start", "elastic_yield", "auto_cheapest"])]
+        capacity: Option<String>,
+        /// Filter by cloud provider: any, gcp, aws, or owned
+        #[arg(long, value_parser = ["any", "gcp", "aws", "owned"])]
+        cloud: Option<String>,
+        /// Filter by region
+        #[arg(long)]
+        region: Option<String>,
+        /// Maximum pods to return
+        #[arg(long)]
+        limit: Option<u32>,
     },
-    Delete {
+    /// Launch a GPU or CPU Forward Compute Pod (accepts --spec JSON and/or ergonomic flags)
+    Create(Box<CreatePodArgs>),
+    /// Get details for a Forward Compute Pod
+    Get { pod_id: String },
+    /// Terminate and delete a Forward Compute Pod
+    Delete { pod_id: String },
+    /// Fetch bounded container logs from a Compute Pod (`GET /v1/compute/pods/{pod_id}/logs`)
+    Logs {
         pod_id: String,
+        /// Maximum number of trailing log lines to return
+        #[arg(long)]
+        tail_lines: Option<u32>,
+        /// Return logs newer than this many seconds
+        #[arg(long)]
+        since_seconds: Option<u32>,
+        /// Include RFC3339 timestamps on each log line
+        #[arg(long, default_value_t = false)]
+        timestamps: bool,
     },
-    Ports {
+    /// Inspect exposed HTTP(S) tunnels, raw TCP ports, and SSH endpoint for a pod
+    Ports { pod_id: String },
+    /// Mint a short-lived SSH certificate and connection command (`POST /v1/compute/pods/{pod_id}/ssh-token`)
+    #[command(name = "ssh", alias = "ssh-token")]
+    Ssh {
         pod_id: String,
-    },
-    SshToken {
-        pod_id: String,
+        /// Optional inline JSON or file path request spec
         #[arg(long)]
         spec: Option<String>,
+        /// Allowed client IPv4/IPv6 CIDR for SSH access (repeatable, e.g. 203.0.113.7/32)
+        #[arg(long = "allow-cidr")]
+        allow_cidrs: Vec<String>,
+        /// Optional SSH public key string or `.pub` file path
+        #[arg(long = "ssh-key")]
+        ssh_key: Option<String>,
+        /// Short-lived SSH certificate TTL in seconds (60..=3600)
+        #[arg(long)]
+        ttl: Option<u32>,
+        /// Return ready-to-run SSH command metadata
+        #[arg(long, default_value_t = false)]
+        print_command: bool,
     },
+    /// Execute a command inside a running Forward Compute Pod
     Exec {
         pod_id: String,
+        /// Optional inline JSON or file path request spec
         #[arg(long)]
-        spec: String,
+        spec: Option<String>,
+        /// Working directory inside the container (default: /workspace)
+        #[arg(long)]
+        workdir: Option<String>,
+        /// Command timeout in seconds (default: 60)
+        #[arg(long)]
+        timeout: Option<u32>,
+        /// Command and arguments to execute (separate flags with `--`)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// List or create HTTP(S) and raw TCP tunnels for a Compute Pod
+    Tunnels {
+        #[command(subcommand)]
+        action: PodTunnelsAction,
     },
 }
 
@@ -1107,30 +1321,957 @@ pub async fn handle_yield(
     }
 }
 
+fn is_valid_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn split_cidr_args(raw: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in raw {
+        if item.contains(',') {
+            for part in item.split(',') {
+                out.push(part.trim().to_string());
+            }
+        } else {
+            out.push(item.trim().to_string());
+        }
+    }
+    out
+}
+
+pub fn resolve_ssh_key_arg(raw: &str) -> Result<String, ClientError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ClientError::Config(
+            "--ssh-key must be a non-empty OpenSSH public key string or file path".to_string(),
+        ));
+    }
+    let key_text = if Path::new(trimmed).is_file() {
+        std::fs::read_to_string(trimmed)
+            .map_err(|e| {
+                ClientError::Config(format!(
+                    "Failed reading SSH public key file {trimmed:?}: {e}"
+                ))
+            })?
+            .trim()
+            .to_string()
+    } else {
+        trimmed.to_string()
+    };
+    if key_text.is_empty()
+        || key_text.len() > 4096
+        || key_text.contains('\n')
+        || key_text.contains('\r')
+        || key_text.contains('\0')
+    {
+        return Err(ClientError::Config(
+            "SSH public key must be a single non-empty line (<= 4096 chars)".to_string(),
+        ));
+    }
+    Ok(key_text)
+}
+
+fn parse_pod_env(raw: &str) -> Result<(String, String), ClientError> {
+    let Some((k, v)) = raw.split_once('=') else {
+        return Err(ClientError::Config(format!(
+            "Invalid --env {raw:?}: expected KEY=VAL"
+        )));
+    };
+    let key = k.trim();
+    if !is_valid_env_name(key) {
+        return Err(ClientError::Config(format!(
+            "Invalid environment variable name {key:?} in --env"
+        )));
+    }
+    Ok((key.to_string(), v.to_string()))
+}
+
+fn parse_pod_secret_ref(raw: &str) -> Result<serde_json::Value, ClientError> {
+    let Some((env_raw, secret_raw)) = raw.split_once('=') else {
+        return Err(ClientError::Config(format!(
+            "Invalid --secret-ref {raw:?}: expected ENV=SECRET or ENV=SECRET:KEY"
+        )));
+    };
+    let env_name = env_raw.trim();
+    if !is_valid_env_name(env_name) {
+        return Err(ClientError::Config(format!(
+            "Invalid environment variable name {env_name:?} in --secret-ref"
+        )));
+    }
+    let secret_spec = secret_raw.trim();
+    let (secret_name, secret_key) = match secret_spec.split_once(':') {
+        Some((s, k)) => (s.trim(), k.trim()),
+        None => (secret_spec, "value"),
+    };
+    if secret_name.is_empty() || secret_key.is_empty() {
+        return Err(ClientError::Config(format!(
+            "Invalid --secret-ref {raw:?}: secret name and key must be non-empty"
+        )));
+    }
+    Ok(serde_json::json!({
+        "envName": env_name,
+        "envVar": env_name,
+        "secretName": secret_name,
+        "secretKey": secret_key,
+    }))
+}
+
+pub fn parse_pod_port_spec(raw: &str) -> Result<serde_json::Value, ClientError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ClientError::Config(
+            "Invalid --port: value cannot be empty".to_string(),
+        ));
+    }
+    let parts: Vec<&str> = trimmed.splitn(3, ':').collect();
+    let port: u16 = parts[0].trim().parse().map_err(|_| {
+        ClientError::Config(format!(
+            "Invalid port number {:?} in --port {raw:?} (expected 1..=65535)",
+            parts[0]
+        ))
+    })?;
+    if port == 0 {
+        return Err(ClientError::Config(format!(
+            "Invalid port 0 in --port {raw:?} (expected 1..=65535)"
+        )));
+    }
+    let protocol = parts
+        .get(1)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http".to_string());
+    let third = parts.get(2).map(|s| s.trim()).unwrap_or("");
+
+    match protocol.as_str() {
+        "http" | "https" => {
+            let (require_auth, auth_mode) = match third.to_ascii_lowercase().as_str() {
+                "" | "org" | "auth" => (true, "org"),
+                "public" | "noauth" | "none" => (false, "public"),
+                other => {
+                    return Err(ClientError::Config(format!(
+                        "Invalid HTTP port auth mode {other:?} in --port {raw:?}; expected 'org' or 'public'"
+                    )));
+                }
+            };
+            Ok(serde_json::json!({
+                "containerPort": port,
+                "port": port,
+                "protocol": protocol,
+                "exposeTunnel": true,
+                "requireAuth": require_auth,
+                "auth": auth_mode,
+            }))
+        }
+        "tcp" => {
+            if third.is_empty() {
+                return Err(ClientError::Config(format!(
+                    "Raw TCP port {port} requires at least one valid IPv4/IPv6 CIDR allowlist (for example {port}:tcp:203.0.113.7/32)"
+                )));
+            }
+            let raw_cidrs: Vec<String> = third.split(',').map(|s| s.trim().to_string()).collect();
+            let allowed_cidrs =
+                validate_cidr_allowlist(&raw_cidrs, &format!("ports[{port}].allowedCidrs"), true)?;
+            Ok(serde_json::json!({
+                "containerPort": port,
+                "port": port,
+                "protocol": "tcp",
+                "exposeTunnel": false,
+                "requireAuth": false,
+                "allowedCidrs": allowed_cidrs,
+            }))
+        }
+        other => Err(ClientError::Config(format!(
+            "Unsupported port protocol {other:?} in --port {raw:?}; expected 'http', 'https', or 'tcp'"
+        ))),
+    }
+}
+
+pub fn parse_pod_volume_mount(raw: &str) -> Result<serde_json::Value, ClientError> {
+    let trimmed = raw.trim();
+    let parts: Vec<&str> = trimmed.split(':').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return Err(ClientError::Config(format!(
+            "Invalid --volume {raw:?}: expected VOL_ID:/mount[:ro|rw]"
+        )));
+    }
+    let volume_id = parts[0].trim();
+    let mount_path = parts[1].trim();
+    if volume_id.is_empty() {
+        return Err(ClientError::Config(format!(
+            "Invalid --volume {raw:?}: volume ID cannot be empty"
+        )));
+    }
+    if !mount_path.starts_with('/') {
+        return Err(ClientError::Config(format!(
+            "Invalid --volume {raw:?}: mount path must be an absolute path starting with '/'"
+        )));
+    }
+    let segments: Vec<&str> = mount_path.split('/').filter(|s| !s.is_empty()).collect();
+    if segments.contains(&"..") {
+        return Err(ClientError::Config(format!(
+            "Invalid --volume {raw:?}: mount path must not contain '..' traversal segments"
+        )));
+    }
+    let normalized = format!("/{}", segments.join("/"));
+    if normalized == "/dev/shm" || normalized.starts_with("/dev/shm/") {
+        return Err(ClientError::Config(format!(
+            "Invalid --volume {raw:?}: mount path targets reserved '/dev/shm'"
+        )));
+    }
+    let read_only = match parts.get(2).map(|s| s.trim().to_ascii_lowercase()) {
+        None => false,
+        Some(ref m) if m == "rw" || m.is_empty() => false,
+        Some(ref m) if m == "ro" => true,
+        Some(other) => {
+            return Err(ClientError::Config(format!(
+                "Invalid --volume mode {other:?} in {raw:?}; expected 'ro' or 'rw'"
+            )));
+        }
+    };
+    Ok(serde_json::json!({
+        "volumeId": volume_id,
+        "mountPath": mount_path,
+        "readOnly": read_only,
+    }))
+}
+
+pub fn parse_sandbox_network_rule(raw: &str) -> Result<serde_json::Value, ClientError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ClientError::Config(
+            "Invalid --rule: value cannot be empty".to_string(),
+        ));
+    }
+    if trimmed.starts_with('{') {
+        let mut doc = load_json_arg(trimmed)?;
+        let Some(obj) = doc.as_object_mut() else {
+            return Err(ClientError::Config(
+                "JSON --rule must be an object".to_string(),
+            ));
+        };
+        let has_src = obj
+            .get("sourceTag")
+            .or_else(|| obj.get("source_tag"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty());
+        let has_dst = obj
+            .get("targetTag")
+            .or_else(|| obj.get("target_tag"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty());
+        let valid_port = obj
+            .get("port")
+            .and_then(serde_json::Value::as_u64)
+            .is_some_and(|p| (1..=65535).contains(&p));
+        if !has_src || !has_dst || !valid_port {
+            return Err(ClientError::Config(format!(
+                "JSON --rule {raw:?} requires non-empty sourceTag, targetTag, and port (1..=65535)"
+            )));
+        }
+        obj.entry("protocol")
+            .or_insert_with(|| serde_json::json!("tcp"));
+        return Ok(doc);
+    }
+
+    let (source_tag, target_tag, port_str, proto_str) = if let Some((src, rest)) =
+        trimmed.split_once("->")
+    {
+        let parts: Vec<&str> = rest.split(':').collect();
+        match parts.as_slice() {
+            [dst, port_proto] => {
+                if let Some((p, proto)) = port_proto.split_once('/') {
+                    (src.trim(), dst.trim(), p.trim(), proto.trim())
+                } else {
+                    (src.trim(), dst.trim(), port_proto.trim(), "tcp")
+                }
+            }
+            [dst, port, proto] => (src.trim(), dst.trim(), port.trim(), proto.trim()),
+            _ => {
+                return Err(ClientError::Config(format!(
+                    "Invalid --rule {raw:?}: expected 'src:dst:port[:tcp|udp]' or 'src->dst:port[/tcp|/udp]'"
+                )));
+            }
+        }
+    } else {
+        let parts: Vec<&str> = trimmed.split(':').collect();
+        match parts.as_slice() {
+            [src, dst, port] => (src.trim(), dst.trim(), port.trim(), "tcp"),
+            [src, dst, port, proto] => (src.trim(), dst.trim(), port.trim(), proto.trim()),
+            _ => {
+                return Err(ClientError::Config(format!(
+                    "Invalid --rule {raw:?}: expected 'src:dst:port[:tcp|udp]' or 'src->dst:port[/tcp|/udp]'"
+                )));
+            }
+        }
+    };
+
+    if source_tag.is_empty() || target_tag.is_empty() {
+        return Err(ClientError::Config(format!(
+            "Invalid --rule {raw:?}: source and target tags must be non-empty"
+        )));
+    }
+    let port: u16 = port_str.parse().map_err(|_| {
+        ClientError::Config(format!(
+            "Invalid port {port_str:?} in --rule {raw:?} (expected 1..=65535)"
+        ))
+    })?;
+    if port == 0 {
+        return Err(ClientError::Config(format!(
+            "Invalid port 0 in --rule {raw:?} (expected 1..=65535)"
+        )));
+    }
+    let protocol = proto_str.to_ascii_lowercase();
+    if protocol != "tcp" && protocol != "udp" {
+        return Err(ClientError::Config(format!(
+            "Invalid protocol {proto_str:?} in --rule {raw:?}; expected 'tcp' or 'udp'"
+        )));
+    }
+
+    Ok(serde_json::json!({
+        "sourceTag": source_tag,
+        "targetTag": target_tag,
+        "port": port,
+        "protocol": protocol,
+    }))
+}
+
+pub fn build_ssh_token_payload(
+    spec: Option<&str>,
+    allow_cidrs: &[String],
+    ssh_key: Option<&str>,
+    ttl: Option<u32>,
+) -> Result<Option<serde_json::Value>, ClientError> {
+    let mut map = match spec {
+        Some(raw) => match load_json_arg(raw)? {
+            serde_json::Value::Object(m) => m,
+            _ => {
+                return Err(ClientError::Config(
+                    "--spec must be a JSON object".to_string(),
+                ));
+            }
+        },
+        None => serde_json::Map::new(),
+    };
+
+    if !allow_cidrs.is_empty() {
+        let flat = split_cidr_args(allow_cidrs);
+        let validated = validate_cidr_allowlist(&flat, "allowedCidrs", true)?;
+        map.insert("allowedCidrs".to_string(), serde_json::json!(validated));
+    }
+    if let Some(raw_key) = ssh_key {
+        let resolved = resolve_ssh_key_arg(raw_key)?;
+        map.insert("publicKey".to_string(), serde_json::json!(resolved));
+    }
+    if let Some(ttl_sec) = ttl {
+        if !(60..=3600).contains(&ttl_sec) {
+            return Err(ClientError::Config(format!(
+                "Invalid --ttl {ttl_sec}: expected 60..=3600 seconds"
+            )));
+        }
+        map.insert("ttlSeconds".to_string(), serde_json::json!(ttl_sec));
+    }
+
+    if map.is_empty() && spec.is_none() {
+        Ok(None)
+    } else {
+        for key in [
+            "allowedCidrs",
+            "allowed_cidrs",
+            "sshAllowedCidrs",
+            "ssh_allowed_cidrs",
+        ] {
+            if let Some(val) = map.get(key)
+                && !val.is_null()
+            {
+                let Some(arr) = val.as_array() else {
+                    return Err(ClientError::Config(format!(
+                        "{key} must be an array of CIDR strings"
+                    )));
+                };
+                let mut raw = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let Some(s) = item.as_str() else {
+                        return Err(ClientError::Config(format!(
+                            "{key} entries must be CIDR strings"
+                        )));
+                    };
+                    raw.push(s.to_string());
+                }
+                let validated = validate_cidr_allowlist(&raw, key, true)?;
+                map.insert(key.to_string(), serde_json::json!(validated));
+            }
+        }
+        Ok(Some(serde_json::Value::Object(map)))
+    }
+}
+
+pub fn format_ssh_token_response(
+    mut resp: serde_json::Value,
+    print_command: bool,
+) -> serde_json::Value {
+    let existing_cmd = resp
+        .get("sshCommand")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let host = resp
+        .get("sshHost")
+        .or_else(|| resp.get("host"))
+        .and_then(serde_json::Value::as_str)
+        .map(ToOwned::to_owned);
+    let port = resp
+        .get("sshPort")
+        .or_else(|| resp.get("port"))
+        .and_then(serde_json::Value::as_u64);
+    let username = resp
+        .get("username")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("root")
+        .to_string();
+    let computed_cmd = existing_cmd.or_else(|| {
+        let h = host.as_deref()?;
+        let p = port?;
+        Some(format!("ssh -p {p} {username}@{h}"))
+    });
+
+    if let (Some(cmd), Some(obj)) = (computed_cmd.as_ref(), resp.as_object_mut()) {
+        obj.entry("sshCommand".to_string())
+            .or_insert_with(|| serde_json::json!(cmd));
+    }
+
+    if !print_command {
+        return resp;
+    }
+
+    let mut out = serde_json::Map::new();
+    for key in ["podId", "sandboxId", "expiresAt", "allowedCidrs"] {
+        if let Some(val) = resp.get(key) {
+            out.insert(key.to_string(), val.clone());
+        }
+    }
+    if let Some(h) = host {
+        out.insert("sshHost".to_string(), serde_json::json!(h));
+    }
+    if let Some(p) = port {
+        out.insert("sshPort".to_string(), serde_json::json!(p));
+    }
+    out.insert("username".to_string(), serde_json::json!(username));
+    if let Some(cmd) = computed_cmd {
+        out.insert("sshCommand".to_string(), serde_json::json!(cmd));
+    }
+    serde_json::Value::Object(out)
+}
+
+fn residency_to_placement_zone(residency: &str) -> &'static str {
+    match residency {
+        "us_only" => "us",
+        "eu_gdpr" => "eu",
+        "br_lgpd" => "br",
+        "apac" => "apac",
+        _ => "global",
+    }
+}
+
+fn is_known_gpu_type(sku: &str) -> bool {
+    matches!(
+        sku,
+        "l4" | "a100_80gb" | "rtx_pro_6000" | "h100" | "h200" | "b200"
+    )
+}
+
+pub fn build_create_compute_pod_payload(
+    pod_args: &CreatePodArgs,
+) -> Result<serde_json::Value, ClientError> {
+    let spec = pod_args.spec.as_deref();
+    let image = pod_args.image.as_deref();
+    let name = pod_args.name.as_deref();
+    let image_pull_secrets = &pod_args.image_pull_secrets;
+    let kind = pod_args.kind.as_deref();
+    let sku = pod_args.sku.as_deref();
+    let gpu_count = pod_args.gpu_count;
+    let vcpus = pod_args.vcpus;
+    let memory_gib = pod_args.memory_gib;
+    let arch = pod_args.arch.as_deref();
+    let ephemeral_disk_gib = pod_args.ephemeral_disk_gib;
+    let capacity = pod_args.capacity.as_deref();
+    let interruption_policy = pod_args.interruption_policy.as_deref();
+    let max_price = pod_args.max_price;
+    let price_quote_token = pod_args.price_quote_token.as_deref();
+    let allow_fallback_to_on_demand = pod_args.allow_fallback_to_on_demand;
+    let cloud = pod_args.cloud.as_deref();
+    let residency = pod_args.residency.as_deref();
+    let region = pod_args.region.as_deref();
+    let command = &pod_args.command;
+    let args = &pod_args.args;
+    let env = &pod_args.env;
+    let secret_refs = &pod_args.secret_refs;
+    let ports = &pod_args.ports;
+    let volumes = &pod_args.volumes;
+    let ssh = pod_args.ssh;
+    let ssh_key = pod_args.ssh_key.as_deref();
+    let ssh_allow_cidrs = &pod_args.ssh_allow_cidrs;
+    let mut map = match spec {
+        Some(raw) => match load_json_arg(raw)? {
+            serde_json::Value::Object(m) => m,
+            _ => {
+                return Err(ClientError::Config(
+                    "--spec must be a JSON object".to_string(),
+                ));
+            }
+        },
+        None => serde_json::Map::new(),
+    };
+
+    if let Some(img) = image {
+        let cleaned = img.trim();
+        if cleaned.is_empty() {
+            return Err(ClientError::Config("--image cannot be empty".to_string()));
+        }
+        map.insert("image".to_string(), serde_json::json!(cleaned));
+    }
+    if !map
+        .get("image")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        return Err(ClientError::Config(
+            "Either --spec <JSON> (with \"image\") or --image <IMAGE> is required".to_string(),
+        ));
+    }
+
+    if let Some(n) = name {
+        let cleaned = n.trim();
+        if cleaned.is_empty() {
+            return Err(ClientError::Config("--name cannot be empty".to_string()));
+        }
+        map.insert("name".to_string(), serde_json::json!(cleaned));
+    }
+
+    if !image_pull_secrets.is_empty() {
+        let secrets: Vec<String> = image_pull_secrets
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if secrets.len() != image_pull_secrets.len() {
+            return Err(ClientError::Config(
+                "--image-pull-secret entries cannot be empty".to_string(),
+            ));
+        }
+        map.insert("imagePullSecrets".to_string(), serde_json::json!(secrets));
+    }
+
+    let effective_kind = kind
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            map.get("computeKind")
+                .and_then(serde_json::Value::as_str)
+                .map(ToOwned::to_owned)
+        })
+        .unwrap_or_else(|| "gpu".to_string());
+    if let Some(k) = kind {
+        map.insert("computeKind".to_string(), serde_json::json!(k));
+        if k == "cpu" && gpu_count.is_none() && !map.contains_key("gpuCount") {
+            map.insert("gpuCount".to_string(), serde_json::json!(0));
+        }
+    } else if spec.is_none() && !map.contains_key("computeKind") {
+        map.insert("computeKind".to_string(), serde_json::json!("gpu"));
+    }
+
+    if let Some(s) = sku {
+        let normalized = s.trim().to_ascii_lowercase();
+        if normalized.is_empty() {
+            return Err(ClientError::Config("--sku cannot be empty".to_string()));
+        }
+        map.insert("skuId".to_string(), serde_json::json!(normalized));
+        if effective_kind != "cpu" && is_known_gpu_type(&normalized) {
+            map.insert("gpuType".to_string(), serde_json::json!(normalized));
+        }
+    }
+
+    if let Some(g) = gpu_count {
+        map.insert("gpuCount".to_string(), serde_json::json!(g));
+    }
+    if let Some(v) = vcpus {
+        map.insert("vcpus".to_string(), serde_json::json!(v));
+    }
+    if let Some(m) = memory_gib {
+        map.insert("memoryGib".to_string(), serde_json::json!(m));
+    }
+    if let Some(a) = arch {
+        map.insert("arch".to_string(), serde_json::json!(a));
+    }
+    if let Some(d) = ephemeral_disk_gib {
+        map.insert("diskGib".to_string(), serde_json::json!(d));
+        map.insert("ephemeralDiskGib".to_string(), serde_json::json!(d));
+    }
+
+    if let Some(cap) = capacity {
+        map.insert("capacityType".to_string(), serde_json::json!(cap));
+        let billing_mode = if cap == "on_demand" {
+            "on_demand"
+        } else {
+            "spot"
+        };
+        map.insert("billingMode".to_string(), serde_json::json!(billing_mode));
+    } else if spec.is_none()
+        && !map.contains_key("capacityType")
+        && !map.contains_key("billingMode")
+    {
+        map.insert("capacityType".to_string(), serde_json::json!("spot"));
+        map.insert("billingMode".to_string(), serde_json::json!("spot"));
+    }
+
+    if let Some(pol) = interruption_policy {
+        map.insert("interruptionPolicy".to_string(), serde_json::json!(pol));
+    } else if !map.contains_key("interruptionPolicy") && !map.contains_key("interruption_policy") {
+        map.insert(
+            "interruptionPolicy".to_string(),
+            serde_json::json!("terminate"),
+        );
+    }
+
+    if let Some(price) = max_price {
+        if !price.is_finite() || price <= 0.0 {
+            return Err(ClientError::Config(
+                "--max-price must be a finite positive USD amount".to_string(),
+            ));
+        }
+        map.insert("maxHourlyPriceUsd".to_string(), serde_json::json!(price));
+    }
+
+    if let Some(tok) = price_quote_token {
+        let cleaned = tok.trim();
+        if cleaned.is_empty() {
+            return Err(ClientError::Config(
+                "--price-quote-token cannot be empty".to_string(),
+            ));
+        }
+        map.insert("priceQuoteToken".to_string(), serde_json::json!(cleaned));
+    }
+
+    if allow_fallback_to_on_demand {
+        map.insert(
+            "allowFallbackToOnDemand".to_string(),
+            serde_json::json!(true),
+        );
+    }
+
+    if let Some(c) = cloud {
+        map.insert("cloud".to_string(), serde_json::json!(c));
+    }
+    if let Some(r) = residency {
+        map.insert("residency".to_string(), serde_json::json!(r));
+        map.insert(
+            "placementZone".to_string(),
+            serde_json::json!(residency_to_placement_zone(r)),
+        );
+    }
+    if let Some(reg) = region {
+        let cleaned = reg.trim();
+        if cleaned.is_empty() {
+            return Err(ClientError::Config("--region cannot be empty".to_string()));
+        }
+        map.insert("region".to_string(), serde_json::json!(cleaned));
+    }
+
+    if !command.is_empty() {
+        map.insert("command".to_string(), serde_json::json!(command));
+    }
+    if !args.is_empty() {
+        map.insert("args".to_string(), serde_json::json!(args));
+    }
+
+    if !env.is_empty() {
+        let mut env_map = match map.remove("env") {
+            Some(serde_json::Value::Object(existing)) => existing,
+            None => serde_json::Map::new(),
+            Some(_) => {
+                return Err(ClientError::Config(
+                    "spec.env must be a JSON object".to_string(),
+                ));
+            }
+        };
+        for item in env {
+            let (k, v) = parse_pod_env(item)?;
+            env_map.insert(k, serde_json::Value::String(v));
+        }
+        map.insert("env".to_string(), serde_json::Value::Object(env_map));
+    }
+
+    if !secret_refs.is_empty() {
+        let mut refs_arr = match map.remove("secretRefs") {
+            Some(serde_json::Value::Array(existing)) => existing,
+            None => Vec::new(),
+            Some(_) => {
+                return Err(ClientError::Config(
+                    "spec.secretRefs must be a JSON array".to_string(),
+                ));
+            }
+        };
+        for item in secret_refs {
+            refs_arr.push(parse_pod_secret_ref(item)?);
+        }
+        map.insert("secretRefs".to_string(), serde_json::Value::Array(refs_arr));
+    }
+
+    if !ports.is_empty() {
+        let mut ports_arr = match map.remove("ports") {
+            Some(serde_json::Value::Array(existing)) => existing,
+            None => Vec::new(),
+            Some(_) => {
+                return Err(ClientError::Config(
+                    "spec.ports must be a JSON array".to_string(),
+                ));
+            }
+        };
+        for item in ports {
+            ports_arr.push(parse_pod_port_spec(item)?);
+        }
+        map.insert("ports".to_string(), serde_json::Value::Array(ports_arr));
+    }
+
+    if !volumes.is_empty() {
+        let mut vols_arr = match map.remove("volumeMounts") {
+            Some(serde_json::Value::Array(existing)) => existing,
+            None => Vec::new(),
+            Some(_) => {
+                return Err(ClientError::Config(
+                    "spec.volumeMounts must be a JSON array".to_string(),
+                ));
+            }
+        };
+        for item in volumes {
+            vols_arr.push(parse_pod_volume_mount(item)?);
+        }
+        map.insert(
+            "volumeMounts".to_string(),
+            serde_json::Value::Array(vols_arr),
+        );
+    }
+
+    if let Some(raw_key) = ssh_key {
+        let resolved = resolve_ssh_key_arg(raw_key)?;
+        map.insert("sshPublicKey".to_string(), serde_json::json!(resolved));
+        map.insert("sshEnabled".to_string(), serde_json::json!(true));
+    }
+    if ssh {
+        map.insert("sshEnabled".to_string(), serde_json::json!(true));
+    }
+    if !ssh_allow_cidrs.is_empty() {
+        let flat = split_cidr_args(ssh_allow_cidrs);
+        let validated = validate_cidr_allowlist(&flat, "sshAllowedCidrs", true)?;
+        map.insert("sshAllowedCidrs".to_string(), serde_json::json!(validated));
+    }
+
+    if !map
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        let suffix = map
+            .get("skuId")
+            .or_else(|| map.get("gpuType"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(effective_kind.as_str());
+        map.insert(
+            "name".to_string(),
+            serde_json::json!(format!("pod-{suffix}")),
+        );
+    }
+
+    let payload = serde_json::Value::Object(map);
+    validate_compute_pod_create_allowlists(&payload)?;
+    Ok(payload)
+}
+
 pub async fn handle_pods(
     client: &ForwardClient,
     action: &PodsAction,
     idem_key: Option<&str>,
 ) -> Result<serde_json::Value, ClientError> {
     match action {
-        PodsAction::List => client.list_compute_pods().await,
-        PodsAction::Create { spec } => {
-            client
-                .create_compute_pod(&load_json_arg(spec)?, idem_key)
-                .await
+        PodsAction::Availability {
+            kind,
+            capacity,
+            cloud,
+            residency,
+            sku,
+            available_only,
+        } => {
+            let mut query = Vec::new();
+            if let Some(k) = kind {
+                query.push(("computeKind".to_string(), k.clone()));
+            }
+            if let Some(c) = capacity {
+                query.push(("capacityType".to_string(), c.clone()));
+            }
+            if let Some(cl) = cloud {
+                query.push(("cloud".to_string(), cl.clone()));
+            }
+            if let Some(r) = residency {
+                query.push(("residency".to_string(), r.clone()));
+            }
+            if let Some(s) = sku.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                query.push(("sku".to_string(), s.to_string()));
+            }
+            if *available_only {
+                query.push(("availableOnly".to_string(), "true".to_string()));
+            }
+            client.compute_availability(&query).await
+        }
+        PodsAction::List {
+            status,
+            kind,
+            capacity,
+            cloud,
+            region,
+            limit,
+        } => {
+            let mut query = Vec::new();
+            if let Some(st) = status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                query.push(("status".to_string(), st.to_string()));
+            }
+            if let Some(k) = kind {
+                query.push(("computeKind".to_string(), k.clone()));
+            }
+            if let Some(c) = capacity {
+                query.push(("capacityType".to_string(), c.clone()));
+            }
+            if let Some(cl) = cloud {
+                query.push(("cloud".to_string(), cl.clone()));
+            }
+            if let Some(reg) = region.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                query.push(("region".to_string(), reg.to_string()));
+            }
+            if let Some(lim) = limit {
+                query.push(("limit".to_string(), lim.to_string()));
+            }
+            client.list_compute_pods_with_query(&query).await
+        }
+        PodsAction::Create(create_args) => {
+            let payload = build_create_compute_pod_payload(create_args)?;
+            client.create_compute_pod(&payload, idem_key).await
         }
         PodsAction::Get { pod_id } => client.get_compute_pod(pod_id).await,
         PodsAction::Delete { pod_id } => client.delete_compute_pod(pod_id).await,
-        PodsAction::Ports { pod_id } => client.get_compute_pod_ports(pod_id).await,
-        PodsAction::SshToken { pod_id, spec } => {
-            let body = spec.as_deref().map(load_json_arg).transpose()?;
+        PodsAction::Logs {
+            pod_id,
+            tail_lines,
+            since_seconds,
+            timestamps,
+        } => {
             client
-                .create_compute_pod_ssh_token(pod_id, body.as_ref())
+                .get_compute_pod_logs(pod_id, *tail_lines, *since_seconds, *timestamps)
                 .await
         }
-        PodsAction::Exec { pod_id, spec } => {
-            client.exec_compute_pod(pod_id, &load_json_arg(spec)?).await
+        PodsAction::Ports { pod_id } => client.get_compute_pod_ports(pod_id).await,
+        PodsAction::Ssh {
+            pod_id,
+            spec,
+            allow_cidrs,
+            ssh_key,
+            ttl,
+            print_command,
+        } => {
+            let body =
+                build_ssh_token_payload(spec.as_deref(), allow_cidrs, ssh_key.as_deref(), *ttl)?;
+            let resp = client
+                .create_compute_pod_ssh_token(pod_id, body.as_ref())
+                .await?;
+            Ok(format_ssh_token_response(resp, *print_command))
         }
+        PodsAction::Exec {
+            pod_id,
+            spec,
+            workdir,
+            timeout,
+            command,
+        } => {
+            let payload = if let Some(raw_spec) = spec {
+                let mut doc = load_json_arg(raw_spec)?;
+                let Some(obj) = doc.as_object_mut() else {
+                    return Err(ClientError::Config(
+                        "--spec must be a JSON object".to_string(),
+                    ));
+                };
+                if let Some(wd) = workdir {
+                    obj.insert("workdir".to_string(), serde_json::json!(wd));
+                }
+                if let Some(to) = timeout {
+                    obj.insert("timeoutSeconds".to_string(), serde_json::json!(to));
+                }
+                if !command.is_empty() {
+                    obj.insert("command".to_string(), serde_json::json!(command));
+                }
+                doc
+            } else {
+                if command.is_empty() {
+                    return Err(ClientError::Config(
+                        "Provide either --spec <JSON> or a command after `--` (for example `fwdi pods exec pod_1 -- nvidia-smi`)"
+                            .to_string(),
+                    ));
+                }
+                let wd = workdir.as_deref().unwrap_or("/workspace").trim();
+                if !wd.starts_with('/') || wd.split('/').any(|p| p == "..") {
+                    return Err(ClientError::Config(format!(
+                        "Invalid --workdir {wd:?}: must be an absolute path without '..' segments"
+                    )));
+                }
+                let timeout_sec = timeout.unwrap_or(60);
+                if !(1..=3600).contains(&timeout_sec) {
+                    return Err(ClientError::Config(format!(
+                        "Invalid --timeout {timeout_sec}: expected 1..=3600 seconds"
+                    )));
+                }
+                serde_json::json!({
+                    "command": command,
+                    "workdir": wd,
+                    "timeoutSeconds": timeout_sec,
+                })
+            };
+            client.exec_compute_pod(pod_id, &payload).await
+        }
+        PodsAction::Tunnels { action } => match action {
+            PodTunnelsAction::List { pod_id } => client.list_pod_tunnels(pod_id).await,
+            PodTunnelsAction::Create {
+                pod_id,
+                port,
+                protocol,
+                auth,
+                allow_cidrs,
+            } => {
+                if *port == 0 {
+                    return Err(ClientError::Config(
+                        "Invalid --port 0: expected 1..=65535".to_string(),
+                    ));
+                }
+                let is_tcp = protocol.eq_ignore_ascii_case("tcp");
+                let flat_cidrs = split_cidr_args(allow_cidrs);
+                let validated_cidrs = if is_tcp || !flat_cidrs.is_empty() {
+                    validate_cidr_allowlist(&flat_cidrs, "allowedCidrs", is_tcp)?
+                } else {
+                    Vec::new()
+                };
+                let mut body = serde_json::json!({
+                    "targetPort": port,
+                    "protocol": protocol,
+                    "requireAuth": auth != "public",
+                    "auth": auth,
+                });
+                if !validated_cidrs.is_empty() {
+                    body["allowedCidrs"] = serde_json::json!(validated_cidrs);
+                }
+                client.create_pod_tunnel(pod_id, &body).await
+            }
+        },
     }
 }
 

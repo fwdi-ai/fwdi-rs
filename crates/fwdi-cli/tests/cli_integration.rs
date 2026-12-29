@@ -315,3 +315,253 @@ async fn binary_scheduler_quote_and_compute_availability_enforce_decision_2a_zon
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn binary_pods_and_sandbox_parity_commands_enforce_wire_contracts_and_fail_closed_cidrs() {
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured_srv = captured.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            if n == 0 {
+                continue;
+            }
+            let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
+            let first = req_str.lines().next().unwrap_or("");
+            captured_srv.lock().unwrap().push(req_str.clone());
+            let body = if first.contains("/ssh-token") {
+                r#"{"podId":"pod_1","sshHost":"ssh.us-central1.fwdi.ai","sshPort":22001,"username":"root","certificate":"ssh-ed25519-cert-v01@openssh.com mock","expiresAt":"2026-12-29T12:00:00Z","allowedCidrs":["203.0.113.7/32"]}"#
+            } else if first.contains("/logs") {
+                r#"{"podId":"pod_1","container":"workload","logs":"ready\n","tailLines":50,"truncated":false,"fetchedAt":"2026-12-29T11:55:00Z"}"#
+            } else {
+                r#"{"ok":true,"status":"ok"}"#
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+
+    let dir = std::env::temp_dir().join(format!(
+        "fwdi-bin-pods-sbx-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("config.json");
+    let url = format!("http://{addr}");
+
+    let run_cli = |args: Vec<String>| {
+        let cfg = cfg_path.clone();
+        let grid_url = url.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut full = vec!["--grid-url".to_string(), grid_url];
+            full.extend(args);
+            Command::new(fwdi_bin())
+                .env("FWDI_CONFIG_PATH", &cfg)
+                .env("FWDI_API_KEY", "fwk_pods_test_1234567890")
+                .args(&full)
+                .output()
+                .unwrap()
+        })
+    };
+
+    // Fail-closed local checks must exit with usage code 2 and send ZERO HTTP requests.
+    let bad_ssh = run_cli(
+        ["pods", "create", "--image", "alpine:3.20", "--ssh"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(bad_ssh.status.code(), Some(2));
+
+    let bad_tcp = run_cli(
+        [
+            "pods",
+            "tunnels",
+            "create",
+            "pod_1",
+            "--port",
+            "5432",
+            "--protocol",
+            "tcp",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(bad_tcp.status.code(), Some(2));
+    assert_eq!(captured.lock().unwrap().len(), 0);
+
+    // Valid commands across `fwdi pods`, `fwdi compute pods`, and `fwdi sandbox`.
+    let cmds: Vec<Vec<&str>> = vec![
+        vec![
+            "compute",
+            "pods",
+            "availability",
+            "--kind",
+            "gpu",
+            "--capacity",
+            "spot",
+            "--sku",
+            "l4",
+            "--available-only",
+        ],
+        vec![
+            "pods",
+            "create",
+            "--image",
+            "pytorch/pytorch:2.4",
+            "--sku",
+            "l4",
+            "--ssh",
+            "--ssh-allow-cidr",
+            "203.0.113.7/32",
+            "--port",
+            "8000:http:org",
+        ],
+        vec!["pods", "list", "--status", "running", "--limit", "5"],
+        vec![
+            "pods",
+            "exec",
+            "pod_1",
+            "--workdir",
+            "/app",
+            "--timeout",
+            "45",
+            "--",
+            "echo",
+            "hello",
+        ],
+        vec![
+            "pods",
+            "logs",
+            "pod_1",
+            "--tail-lines",
+            "50",
+            "--since-seconds",
+            "120",
+            "--timestamps",
+        ],
+        vec![
+            "pods",
+            "ssh",
+            "pod_1",
+            "--allow-cidr",
+            "203.0.113.7/32",
+            "--ttl",
+            "300",
+            "--print-command",
+        ],
+        vec!["pods", "tunnels", "list", "pod_1"],
+        vec![
+            "pods",
+            "tunnels",
+            "create",
+            "pod_1",
+            "--port",
+            "5432",
+            "--protocol",
+            "tcp",
+            "--allow-cidr",
+            "203.0.113.7/32",
+        ],
+        vec!["sandbox", "pause", "sbx_1"],
+        vec!["sandbox", "resume", "sbx_1"],
+        vec!["sandbox", "checkpoint", "sbx_1"],
+        vec![
+            "sandbox",
+            "ssh",
+            "sbx_1",
+            "--allow-cidr",
+            "203.0.113.7/32",
+            "--print-command",
+        ],
+        vec![
+            "sandbox",
+            "upgrade-openshell",
+            "sbx_1",
+            "--tier",
+            "dedicated_openshell_c4a",
+        ],
+        vec!["sandbox", "network", "list"],
+        vec![
+            "sandbox",
+            "network",
+            "create",
+            "--name",
+            "mesh",
+            "--rule",
+            "web:db:5432:tcp",
+        ],
+    ];
+
+    for (idx, argv) in cmds.iter().enumerate() {
+        let out = run_cli(argv.iter().map(|s| (*s).to_string()).collect())
+            .await
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "cmd #{idx} {argv:?} failed: stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if argv.contains(&"--print-command") {
+            let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(
+                parsed["sshCommand"],
+                "ssh -p 22001 root@ssh.us-central1.fwdi.ai"
+            );
+        }
+    }
+
+    let reqs = captured.lock().unwrap();
+    assert_eq!(reqs.len(), cmds.len());
+    assert!(reqs[0].contains(
+        "GET /v1/compute/availability?computeKind=gpu&capacityType=spot&sku=l4&availableOnly=true"
+    ));
+    assert!(reqs[1].contains("POST /v1/compute/pods"));
+    assert!(reqs[1].contains("\"interruptionPolicy\":\"terminate\""));
+    assert!(reqs[1].contains("\"sshAllowedCidrs\":[\"203.0.113.7/32\"]"));
+    assert!(reqs[2].contains("GET /v1/compute/pods?status=running&limit=5"));
+    assert!(reqs[3].contains("POST /v1/compute/pods/pod_1/exec"));
+    assert!(reqs[3].contains("\"command\":[\"echo\",\"hello\"]"));
+    assert!(reqs[3].contains("\"workdir\":\"/app\""));
+    assert!(reqs[3].contains("\"timeoutSeconds\":45"));
+    assert!(
+        reqs[4].contains(
+            "GET /v1/compute/pods/pod_1/logs?tailLines=50&sinceSeconds=120&timestamps=true"
+        )
+    );
+    assert!(reqs[5].contains("POST /v1/compute/pods/pod_1/ssh-token"));
+    assert!(reqs[6].contains("GET /v1/compute/pods/pod_1/tunnels"));
+    assert!(reqs[7].contains("POST /v1/compute/pods/pod_1/tunnels"));
+    assert!(reqs[8].contains("POST /v1/sandboxes/sbx_1/pause"));
+    assert!(reqs[9].contains("POST /v1/sandboxes/sbx_1/resume"));
+    assert!(reqs[10].contains("POST /v1/sandboxes/sbx_1/checkpoint"));
+    assert!(reqs[11].contains("POST /v1/sandboxes/sbx_1/ssh-token"));
+    assert!(reqs[12].contains("POST /v1/sandboxes/sbx_1/upgrade-openshell"));
+    assert!(reqs[12].contains("\"targetTier\":\"dedicated_openshell_c4a\""));
+    assert!(reqs[13].contains("GET /v1/sandboxes/networks"));
+    assert!(reqs[14].contains("POST /v1/sandboxes/networks"));
+    assert!(reqs[14].contains("\"sourceTag\":\"web\""));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

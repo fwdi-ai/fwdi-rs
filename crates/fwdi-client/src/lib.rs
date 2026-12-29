@@ -25,7 +25,8 @@ pub use resources::{
     ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest, CreateKeyRequest,
     CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DelegateAgentRunRequest,
     EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ForkSandboxRequest,
-    RotateKeyResult, UpdateServiceAccountRequest,
+    RotateKeyResult, UpdateServiceAccountRequest, validate_cidr, validate_cidr_allowlist,
+    validate_compute_pod_create_allowlists, validate_compute_pod_tunnel_allowlists,
 };
 pub use streaming::{
     ByteDownloadStream, ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream,
@@ -1024,6 +1025,23 @@ impl ForwardClient {
             .api_request(
                 Method::POST,
                 "/v1/chat/completions",
+                &[],
+                Some(body),
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    /// Create a serverless inference message via the Messages API (`POST /v1/messages` on `api.fwdi.ai`).
+    pub async fn messages_create(
+        &self,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, ClientError> {
+        let (data, _) = self
+            .api_request(
+                Method::POST,
+                "/v1/messages",
                 &[],
                 Some(body),
                 &RequestOptions::default(),

@@ -1,6 +1,6 @@
 use crate::error::{ClientError, redact_secrets};
-use crate::resources::encode_path_segment;
 use crate::resources::types::{ClusterAuditLogsQuery, ForkSandboxRequest};
+use crate::resources::{encode_path_segment, validate_ssh_token_allowlists};
 use crate::{ForwardClient, RequestOptions};
 use reqwest::Method;
 
@@ -558,6 +558,128 @@ impl ForwardClient {
                 &[],
                 None,
                 &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn pause_sandbox(&self, sandbox_id: &str) -> Result<serde_json::Value, ClientError> {
+        let sid = encode_path_segment(sandbox_id, "sandbox_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/sandboxes/{sid}/pause"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn resume_sandbox(&self, sandbox_id: &str) -> Result<serde_json::Value, ClientError> {
+        let sid = encode_path_segment(sandbox_id, "sandbox_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/sandboxes/{sid}/resume"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn checkpoint_sandbox(
+        &self,
+        sandbox_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let sid = encode_path_segment(sandbox_id, "sandbox_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/sandboxes/{sid}/checkpoint"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn create_sandbox_ssh_token(
+        &self,
+        sandbox_id: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, ClientError> {
+        validate_ssh_token_allowlists(body)?;
+        let sid = encode_path_segment(sandbox_id, "sandbox_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/sandboxes/{sid}/ssh-token"),
+                &[],
+                body,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn upgrade_sandbox_openshell(
+        &self,
+        sandbox_id: &str,
+        target_tier: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let sid = encode_path_segment(sandbox_id, "sandbox_id")?;
+        let tier = target_tier.trim();
+        if tier.is_empty() {
+            return Err(ClientError::Config(
+                "target_tier must be a non-empty OpenShell tier".to_string(),
+            ));
+        }
+        let body = serde_json::json!({ "targetTier": tier });
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/sandboxes/{sid}/upgrade-openshell"),
+                &[],
+                Some(&body),
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn list_sandbox_networks(&self) -> Result<serde_json::Value, ClientError> {
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                "/v1/sandboxes/networks",
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn create_sandbox_network(
+        &self,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, ClientError> {
+        let opts = RequestOptions {
+            idempotent: true,
+            ..Default::default()
+        };
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                "/v1/sandboxes/networks",
+                &[],
+                Some(body),
+                &opts,
             )
             .await?;
         Ok(data)

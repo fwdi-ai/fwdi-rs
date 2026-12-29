@@ -5,7 +5,10 @@
 //! Webhooks, Elastic Yield / Exchange, Compute Pods, and Evaluators.
 
 use crate::error::ClientError;
-use crate::resources::encode_path_segment;
+use crate::resources::{
+    encode_path_segment, validate_compute_pod_create_allowlists,
+    validate_compute_pod_tunnel_allowlists, validate_ssh_token_allowlists,
+};
 use crate::{ForwardClient, RequestOptions};
 use reqwest::Method;
 
@@ -1217,6 +1220,7 @@ impl ForwardClient {
         pod_id: &str,
         body: &serde_json::Value,
     ) -> Result<serde_json::Value, ClientError> {
+        validate_compute_pod_tunnel_allowlists(body)?;
         let pid = encode_path_segment(pod_id, "pod_id")?;
         self.grid_call(
             Method::POST,
@@ -1569,7 +1573,14 @@ impl ForwardClient {
     // ---- Compute Pods ----
 
     pub async fn list_compute_pods(&self) -> Result<serde_json::Value, ClientError> {
-        self.grid_call(Method::GET, "/v1/compute/pods", &[], None, None)
+        self.list_compute_pods_with_query(&[]).await
+    }
+
+    pub async fn list_compute_pods_with_query(
+        &self,
+        query: &[(String, String)],
+    ) -> Result<serde_json::Value, ClientError> {
+        self.grid_call(Method::GET, "/v1/compute/pods", query, None, None)
             .await
     }
 
@@ -1578,8 +1589,16 @@ impl ForwardClient {
         body: &serde_json::Value,
         idem_key: Option<&str>,
     ) -> Result<serde_json::Value, ClientError> {
-        self.grid_call(Method::POST, "/v1/compute/pods", &[], Some(body), idem_key)
-            .await
+        validate_compute_pod_create_allowlists(body)?;
+        let opts = RequestOptions {
+            idempotent: true,
+            idempotency_key: idem_key.map(ToOwned::to_owned),
+            ..Default::default()
+        };
+        let (data, _) = self
+            .grid_request(Method::POST, "/v1/compute/pods", &[], Some(body), &opts)
+            .await?;
+        Ok(data)
     }
 
     pub async fn get_compute_pod(&self, pod_id: &str) -> Result<serde_json::Value, ClientError> {
@@ -1606,6 +1625,34 @@ impl ForwardClient {
         .await
     }
 
+    pub async fn get_compute_pod_logs(
+        &self,
+        pod_id: &str,
+        tail_lines: Option<u32>,
+        since_seconds: Option<u32>,
+        timestamps: bool,
+    ) -> Result<serde_json::Value, ClientError> {
+        let pid = encode_path_segment(pod_id, "pod_id")?;
+        let mut query = Vec::new();
+        if let Some(lines) = tail_lines {
+            query.push(("tailLines".to_string(), lines.to_string()));
+        }
+        if let Some(since) = since_seconds {
+            query.push(("sinceSeconds".to_string(), since.to_string()));
+        }
+        if timestamps {
+            query.push(("timestamps".to_string(), "true".to_string()));
+        }
+        self.grid_call(
+            Method::GET,
+            &format!("/v1/compute/pods/{pid}/logs"),
+            &query,
+            None,
+            None,
+        )
+        .await
+    }
+
     pub async fn get_compute_pod_ports(
         &self,
         pod_id: &str,
@@ -1626,6 +1673,7 @@ impl ForwardClient {
         pod_id: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<serde_json::Value, ClientError> {
+        validate_ssh_token_allowlists(body)?;
         let pid = encode_path_segment(pod_id, "pod_id")?;
         self.grid_call(
             Method::POST,
