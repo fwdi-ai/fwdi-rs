@@ -565,3 +565,174 @@ async fn binary_pods_and_sandbox_parity_commands_enforce_wire_contracts_and_fail
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn binary_rfc8628_device_login_and_switch_org_refresh_work_end_to_end() {
+    use std::io::{Read as _, Write as _};
+    let dir = std::env::temp_dir().join(format!("fwdi-rfc8628-test-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let cfg_path = dir.join("config.json");
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://{addr}");
+    let poll_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let poll_count_srv = std::sync::Arc::clone(&poll_count);
+    let base_srv = base_url.clone();
+
+    std::thread::spawn(move || {
+        for _ in 0..8 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut buf = [0u8; 8192];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let first_line = req.lines().next().unwrap_or("");
+            let (status, body) = if first_line.starts_with("GET /.well-known/openid-configuration")
+            {
+                (
+                    "200 OK",
+                    serde_json::json!({
+                        "issuer": base_srv,
+                        "device_authorization_endpoint": format!("{base_srv}/v1/auth/oauth/device"),
+                        "token_endpoint": format!("{base_srv}/v1/auth/token"),
+                        "grant_types_supported": [
+                            "authorization_code",
+                            "refresh_token",
+                            "urn:ietf:params:oauth:grant-type:device_code"
+                        ]
+                    })
+                    .to_string(),
+                )
+            } else if first_line.starts_with("POST /v1/auth/oauth/device") {
+                (
+                    "200 OK",
+                    serde_json::json!({
+                        "device_code": "fwdi_dev_mock_code_1234567890",
+                        "user_code": "BCDF-GHJK",
+                        "verification_uri": format!("{base_srv}/oauth/device"),
+                        "verification_uri_complete": format!("{base_srv}/oauth/device?user_code=BCDF-GHJK"),
+                        "expires_in": 600,
+                        "interval": 1
+                    })
+                    .to_string(),
+                )
+            } else if first_line.starts_with("POST /v1/auth/token")
+                && req.contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code")
+            {
+                let attempt = poll_count_srv.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if attempt == 0 {
+                    (
+                        "400 Bad Request",
+                        serde_json::json!({"error": "authorization_pending"}).to_string(),
+                    )
+                } else {
+                    (
+                        "200 OK",
+                        serde_json::json!({
+                            "access_token": "eyJhbGciOiJSUzI1NiJ9.device_org_alpha.sig",
+                            "token_type": "Bearer",
+                            "expires_in": 900,
+                            "refresh_token": "rt_device_alpha_001",
+                            "scope": "openid email deployments:read"
+                        })
+                        .to_string(),
+                    )
+                }
+            } else if first_line.starts_with("POST /v1/auth/token")
+                && req.contains("grant_type=refresh_token")
+                && req.contains("organization_id=org_fwdi_beta")
+            {
+                (
+                    "200 OK",
+                    serde_json::json!({
+                        "access_token": "eyJhbGciOiJSUzI1NiJ9.switched_org_beta.sig",
+                        "token_type": "Bearer",
+                        "expires_in": 900,
+                        "refresh_token": "rt_device_beta_002",
+                        "scope": "openid email deployments:read"
+                    })
+                    .to_string(),
+                )
+            } else {
+                (
+                    "404 Not Found",
+                    serde_json::json!({"error": "not_found"}).to_string(),
+                )
+            };
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    // 1. Run `fwdi auth login --device` end-to-end against RFC 8628 server
+    let login_out = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_CONFIG_PATH", &cfg_path)
+        .args([
+            "--auth-url",
+            &base_url,
+            "--grid-url",
+            "https://bff.test.fwdi.ai",
+            "auth",
+            "login",
+            "--device",
+            "--timeout",
+            "15",
+            "--output",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        login_out.status.success(),
+        "device login failed: stderr={}",
+        String::from_utf8_lossy(&login_out.stderr)
+    );
+    let login_stderr = String::from_utf8_lossy(&login_out.stderr);
+    assert!(login_stderr.contains("BCDF-GHJK"));
+    let login_json: serde_json::Value = serde_json::from_slice(&login_out.stdout).unwrap();
+    assert_eq!(login_json["authMethod"], "oauth_device_code");
+
+    // 2. Run `fwdi auth switch-org org_fwdi_beta` — rotates refresh token without re-login!
+    let switch_out = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_CONFIG_PATH", &cfg_path)
+        .args([
+            "--auth-url",
+            &base_url,
+            "auth",
+            "switch-org",
+            "org_fwdi_beta",
+            "--output",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        switch_out.status.success(),
+        "switch-org failed: stderr={}",
+        String::from_utf8_lossy(&switch_out.stderr)
+    );
+    let switch_json: serde_json::Value = serde_json::from_slice(&switch_out.stdout).unwrap();
+    assert_eq!(switch_json["status"], "switched");
+    assert_eq!(switch_json["orgId"], "org_fwdi_beta");
+    assert_eq!(switch_json["tokenRotated"], true);
+
+    let saved_cfg: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+    assert_eq!(
+        saved_cfg["profiles"]["default"]["access_token"],
+        "eyJhbGciOiJSUzI1NiJ9.switched_org_beta.sig"
+    );
+    assert_eq!(
+        saved_cfg["profiles"]["default"]["refresh_token"],
+        "rt_device_beta_002"
+    );
+    assert_eq!(saved_cfg["profiles"]["default"]["org_id"], "org_fwdi_beta");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
