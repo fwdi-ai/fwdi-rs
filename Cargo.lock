@@ -368,10 +368,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fwdi-bench"
+version = "0.2.3"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "fwdi-cli"
 version = "0.2.3"
 dependencies = [
+ "base64 0.22.1",
  "clap",
+ "fwdi-bench",
  "fwdi-client",
  "reqwest",
  "serde",
