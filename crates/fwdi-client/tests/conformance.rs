@@ -318,10 +318,10 @@ async fn service_account_mints_distinct_tokens_per_audience() {
                 })
             } else {
                 for line in head.lines().skip(1) {
-                    if let Some((k, v)) = line.split_once(':') {
-                        if k.trim().eq_ignore_ascii_case("authorization") {
-                            seen_bg.lock().unwrap().push(v.trim().to_string());
-                        }
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.trim().eq_ignore_ascii_case("authorization")
+                    {
+                        seen_bg.lock().unwrap().push(v.trim().to_string());
                     }
                 }
                 serde_json::json!({"deployments": [], "data": []})
