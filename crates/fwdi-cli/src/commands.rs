@@ -47,6 +47,10 @@ pub struct Cli {
     #[arg(long, global = true, env = "FWDI_IDEMPOTENCY_KEY")]
     pub idempotency_key: Option<String>,
 
+    /// Signed commercial entitlement grant envelope sent as `X-Fwdi-Grant-Envelope` on control-plane requests
+    #[arg(long, global = true, env = "FWDI_GRANT_ENVELOPE")]
+    pub grant_envelope: Option<String>,
+
     #[command(subcommand)]
     pub command: Commands,
 }

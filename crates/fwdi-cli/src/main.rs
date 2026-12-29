@@ -151,12 +151,14 @@ fn exec_python_local_subcommand(tail_args: &[String]) -> Option<ExitCode> {
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_client_inputs(
     profile: Option<&str>,
     base_url: Option<&str>,
     grid_url: Option<&str>,
     auth_url: Option<&str>,
     org_id: Option<&str>,
+    grant_envelope: Option<&str>,
     overrides: &command_map::AugmentedOverrides,
     stored: &StoredConfig,
 ) -> (ForwardClientConfig, Option<String>) {
@@ -280,6 +282,10 @@ fn resolve_client_inputs(
             }
         };
 
+    let grant_envelope = grant_envelope
+        .map(str::to_string)
+        .or_else(|| env_first(&["FWDI_GRANT_ENVELOPE", "FORWARD_GRANT_ENVELOPE"]));
+
     (
         ForwardClientConfig {
             api_base_url,
@@ -287,6 +293,7 @@ fn resolve_client_inputs(
             auth_url,
             org_id,
             act_for_org: overrides.act_for_org.clone(),
+            grant_envelope,
             auth,
             control_plane_auth,
             ..Default::default()
@@ -302,6 +309,7 @@ fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, Clien
         cli.grid_url.as_deref(),
         cli.auth_url.as_deref(),
         cli.org_id.as_deref(),
+        cli.grant_envelope.as_deref(),
         &command_map::AugmentedOverrides::default(),
         stored,
     );
@@ -2269,6 +2277,9 @@ async fn main() -> ExitCode {
             matches.get_one::<String>("grid_url").map(String::as_str),
             matches.get_one::<String>("auth_url").map(String::as_str),
             matches.get_one::<String>("org_id").map(String::as_str),
+            matches
+                .get_one::<String>("grant_envelope")
+                .map(String::as_str),
             &overrides,
             &stored,
         );
