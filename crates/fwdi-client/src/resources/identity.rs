@@ -447,6 +447,7 @@ impl ForwardClient {
             org_id: self.org_id.clone(),
             act_for_org: None,
             action_request_id: None,
+            grant_envelope: None,
             auth: AuthMode::ApiKey(new_secret.clone()),
             control_plane_auth: None,
             max_attempts: 1,

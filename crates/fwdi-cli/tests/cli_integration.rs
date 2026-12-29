@@ -791,3 +791,100 @@ fn binary_local_delegate_honors_fwdi_python_and_emits_single_json_document() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn binary_sends_grant_envelope_header_only_to_grid_host() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    let grid_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let grid_addr = grid_listener.local_addr().unwrap();
+    let grid_hdr = Arc::new(Mutex::new(String::new()));
+    let grid_hdr_clone = Arc::clone(&grid_hdr);
+    let grid_thread = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = grid_listener.accept() {
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            *grid_hdr_clone.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+            let body = r#"{"allocations":[]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let api_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let api_addr = api_listener.local_addr().unwrap();
+    let api_hdr = Arc::new(Mutex::new(String::new()));
+    let api_hdr_clone = Arc::clone(&api_hdr);
+    let api_thread = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = api_listener.accept() {
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            *api_hdr_clone.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+            let body = r#"{"data":[]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let out_grid = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", format!("http://{grid_addr}"))
+        .env("FWDI_BASE_URL", format!("http://{api_addr}"))
+        .env("FWDI_GRID_TOKEN", "test_tok")
+        .env("FWDI_ORG_ID", "org_test")
+        .args([
+            "--grant-envelope",
+            "eyJlbnZlbG9wZV9pZCI6ImVudl8xIn0",
+            "reseller",
+            "allocations-list",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_grid.status.success(),
+        "grid call failed: {}",
+        String::from_utf8_lossy(&out_grid.stderr)
+    );
+    grid_thread.join().unwrap();
+    assert!(
+        grid_hdr.lock().unwrap().contains(
+            "x-fwdi-grant-envelope: eyjlbnzlbG9wzv9pzci6imvudl8xin0"
+                .to_lowercase()
+                .as_str()
+        ),
+        "missing x-fwdi-grant-envelope on grid request: {}",
+        grid_hdr.lock().unwrap()
+    );
+
+    let out_api = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", format!("http://{grid_addr}"))
+        .env("FWDI_BASE_URL", format!("http://{api_addr}"))
+        .env("FWDI_API_KEY", "fwk_test_key")
+        .args([
+            "--grant-envelope",
+            "eyJlbnZlbG9wZV9pZCI6ImVudl8xIn0",
+            "models",
+            "list",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_api.status.success(),
+        "api call failed: {}",
+        String::from_utf8_lossy(&out_api.stderr)
+    );
+    api_thread.join().unwrap();
+    assert!(
+        !api_hdr.lock().unwrap().contains("x-fwdi-grant-envelope"),
+        "x-fwdi-grant-envelope leaked to inference api host!"
+    );
+}
