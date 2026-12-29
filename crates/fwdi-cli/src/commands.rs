@@ -1262,7 +1262,7 @@ pub enum SchedulerAction {
         runtime_hours: f64,
         #[arg(long)]
         deadline_hours: Option<f64>,
-        #[arg(long, default_value_t = 2)]
+        #[arg(long, default_value_t = 8)]
         max_attempts: u32,
         #[arg(long)]
         max_hourly_price_usd: Option<String>,

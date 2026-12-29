@@ -308,6 +308,7 @@ async fn binary_scheduler_quote_and_compute_availability_enforce_decision_2a_zon
     assert!(reqs[0].contains("\"zone\":\"eu\""));
     assert!(reqs[0].contains("\"regions\":[\"europe-west4\"]"));
     assert!(reqs[0].contains("\"objective\":\"fastest_start\""));
+    assert!(reqs[0].contains("\"max_attempts\":8"));
     assert!(reqs[1].contains("GET /v1/compute/availability?"));
     assert!(reqs[1].contains("placement_zone=global"));
     assert!(reqs[1].contains("objective=lowest_cost_to_finish"));
