@@ -64,6 +64,9 @@ pub struct ForwardClientConfig {
     pub org_id: Option<String>,
     pub act_for_org: Option<String>,
     pub action_request_id: Option<String>,
+    /// Optional signed commercial entitlement grant envelope sent as `X-Fwdi-Grant-Envelope`
+    /// strictly on control-plane (`bff.fwdi.ai`) requests.
+    pub grant_envelope: Option<String>,
     pub auth: AuthMode,
     /// Optional separate control-plane credential (`bff.fwdi.ai` / `auth.fwdi.ai`) when both an
     /// inference API key and a human/OAuth session token are configured simultaneously.
@@ -85,6 +88,7 @@ impl Default for ForwardClientConfig {
             org_id: None,
             act_for_org: None,
             action_request_id: None,
+            grant_envelope: None,
             auth: AuthMode::None,
             control_plane_auth: None,
             max_attempts: 3,
@@ -108,6 +112,7 @@ pub struct ForwardClient {
     pub(crate) org_id: Option<String>,
     pub(crate) act_for_org: Option<String>,
     pub(crate) action_request_id: Option<String>,
+    pub(crate) grant_envelope: Option<String>,
     max_attempts: usize,
     sleep_hook: Option<SleepHook>,
     pub(crate) skip_real_sleep: bool,
@@ -144,6 +149,10 @@ impl ForwardClient {
                 .filter(|s| !s.is_empty()),
             action_request_id: cfg
                 .action_request_id
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            grant_envelope: cfg
+                .grant_envelope
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
             max_attempts: cfg.max_attempts.max(1),
@@ -303,7 +312,13 @@ impl ForwardClient {
             Method::GET | Method::HEAD | Method::PUT | Method::DELETE
         ) || opts.idempotent;
         let url = Self::build_url(base_url, path, query)?;
-        let base_headers = self.build_base_headers("application/json", opts);
+        let mut base_headers = self.build_base_headers("application/json", opts);
+        if base_url.trim_end_matches('/') == self.grid_base_url
+            && let Some(env_tok) = &self.grant_envelope
+            && let Ok(val) = HeaderValue::from_str(env_tok)
+        {
+            base_headers.insert("x-fwdi-grant-envelope", val);
+        }
         let token_mgr = self.tokens_for_base(base_url);
 
         let mut refreshed = false;
