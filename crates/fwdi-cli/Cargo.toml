@@ -16,11 +16,11 @@ path = "src/main.rs"
 base64.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
-fwdi-bench = { version = "0.3.0", path = "../fwdi-bench" }
-fwdi-client = { version = "0.3.0", path = "../fwdi-client" }
+fwdi-client = { version = "0.3.1", path = "../fwdi-client" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true

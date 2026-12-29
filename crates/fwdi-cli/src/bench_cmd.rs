@@ -1,6 +1,6 @@
 use crate::commands::BenchAction;
 use crate::config::load_json_arg;
-use fwdi_bench::{
+use crate::fwdi_bench::{
     BenchProfile, BenchReport, BenchRunOptions, GpuMetricInput, OrnnVerdict, collect_host_info,
     compute_composite_score, immutable_baselines, lookup_baseline, render_csv,
     render_self_contained_html, render_terminal_scorecard, run_local_benchmark_with_checkpoint,

@@ -5,8 +5,8 @@ use crate::commands::{
     ClustersAction, ReservationsAction,
 };
 use crate::config::{load_json_arg, sha256_hex};
+use crate::fwdi_bench::{verify_attestation_digest_offline, write_file_atomic};
 use base64::Engine as _;
-use fwdi_bench::{verify_attestation_digest_offline, write_file_atomic};
 use fwdi_client::{CliExitCode, ClientError, ForwardClient};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
