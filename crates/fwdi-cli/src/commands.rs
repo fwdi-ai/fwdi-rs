@@ -1,4 +1,10 @@
 use crate::output::OutputFormat;
+use crate::platform_cmds::{
+    ArchitectAction, CapabilitiesAction, EnvAction, EvaluatorsAction, GrantsAction,
+    MarketplaceAction, McpAction, OnboardingAction, PodsAction, PolicyAction, QualifyAction,
+    ReimaginerAction, ResellerAction, SecopsAction, SettingsAction, StudioAction, SupportAction,
+    TracesAction, TunnelAction, VaultAction, VectorMapsAction, WebhooksAction, YieldAction,
+};
 use clap::{Parser, Subcommand};
 
 #[derive(Debug, Parser)]
@@ -166,6 +172,175 @@ pub enum Commands {
     Audit {
         #[command(subcommand)]
         action: AuditAction,
+    },
+    /// Run local GPU, NCCL, NVMe/Storage qualification benchmarks, score baselines, and verify attestations
+    Bench {
+        #[command(subcommand)]
+        action: BenchAction,
+    },
+    /// Send an authenticated request directly to any Forward Intelligence API endpoint
+    Api {
+        /// Target Forward host: grid (default), api, or auth
+        #[arg(long, default_value = "grid", value_parser = ["grid", "bff", "api", "inference", "auth", "identity"])]
+        host: String,
+        /// HTTP method: GET, POST, PUT, PATCH, or DELETE
+        #[arg(long, short = 'X', default_value = "GET")]
+        method: String,
+        /// Relative API path starting with '/' (e.g. /v1/clusters)
+        path: String,
+        /// Query parameter key=value (repeatable)
+        #[arg(long = "query", short = 'q')]
+        query: Vec<String>,
+        /// JSON request body (inline JSON object or path to a JSON file)
+        #[arg(long, short = 'd')]
+        data: Option<String>,
+    },
+    /// Authenticate your CLI profile (shortcut for `fwdi auth login`)
+    Login {
+        #[arg(long, env = "FWDI_API_KEY")]
+        key: Option<String>,
+        #[arg(long, env = "FWDI_CLIENT_ID")]
+        client_id: Option<String>,
+        #[arg(long, env = "FWDI_CLIENT_SECRET")]
+        client_secret: Option<String>,
+        #[arg(long)]
+        oidc_provider: Option<String>,
+        #[arg(long, default_value_t = false)]
+        browser: bool,
+        #[arg(long, default_value_t = false)]
+        no_browser: bool,
+        #[arg(long, default_value_t = 180)]
+        timeout: u64,
+        #[arg(long)]
+        scope: Option<String>,
+    },
+    /// Inspect Forward Intelligence platform status
+    Status {
+        /// Query public status endpoint without requiring authentication
+        #[arg(long, default_value_t = false)]
+        public: bool,
+    },
+    /// Inspect sandbox, training, async-RL, and organization entitlement capabilities
+    Capabilities {
+        #[command(subcommand)]
+        action: CapabilitiesAction,
+    },
+    /// Manage RL and evaluation environments
+    Env {
+        #[command(subcommand)]
+        action: EnvAction,
+    },
+    /// Manage AWS cross-account connection grants
+    Grants {
+        #[command(subcommand)]
+        action: GrantsAction,
+    },
+    /// Inspect compute marketplace servers, leases, host pricing, and AWS Marketplace entitlements
+    Marketplace {
+        #[command(subcommand)]
+        action: MarketplaceAction,
+    },
+    /// Manage organization MCP server registrations and verification
+    Mcp {
+        #[command(subcommand)]
+        action: McpAction,
+    },
+    /// Inspect and complete organization onboarding
+    Onboarding {
+        #[command(subcommand)]
+        action: OnboardingAction,
+    },
+    /// Manage inference routing and organization governance policies
+    Policy {
+        #[command(subcommand)]
+        action: PolicyAction,
+    },
+    /// Run RL and partner node qualification workflows
+    Qualify {
+        #[command(subcommand)]
+        action: QualifyAction,
+    },
+    /// Plan, build, and compile workflows with Forward Architect
+    Architect {
+        #[command(subcommand)]
+        action: ArchitectAction,
+    },
+    /// Build, validate, publish, simulate, and guard workflows in Forward Studio
+    Studio {
+        #[command(subcommand)]
+        action: StudioAction,
+    },
+    /// Manage Forward Reimaginer engagements, shadow calibrations, and SoD sign-offs
+    Reimaginer {
+        #[command(subcommand)]
+        action: ReimaginerAction,
+    },
+    /// Manage reseller sub-organizations, allocations, links, commissions, and partner pools
+    Reseller {
+        #[command(subcommand)]
+        action: ResellerAction,
+    },
+    /// Ingest SecOps telemetry, inspect lake alerts/metering, manage connectors, and run purple-team validation
+    Secops {
+        #[command(subcommand)]
+        action: SecopsAction,
+    },
+    /// Inspect and update organization settings and localized copy
+    Settings {
+        #[command(subcommand)]
+        action: SettingsAction,
+    },
+    /// Create and inspect Forward Intelligence support requests
+    Support {
+        #[command(subcommand)]
+        action: SupportAction,
+    },
+    /// Inspect, record, consent, promote, purge, and export agent/model traces
+    Traces {
+        #[command(subcommand)]
+        action: TracesAction,
+    },
+    /// Manage HTTPS/TLS tunnels for Forward Sandboxes and Compute Pods
+    Tunnel {
+        #[command(subcommand)]
+        action: TunnelAction,
+    },
+    /// Manage encrypted Agent Vaults, files, uploads, and scoped temporary credentials
+    Vault {
+        #[command(subcommand)]
+        action: VaultAction,
+    },
+    /// Build and query agent Vector Maps
+    #[command(name = "vector-maps")]
+    VectorMaps {
+        #[command(subcommand)]
+        action: VectorMapsAction,
+    },
+    /// Configure and test quota notification webhooks
+    Webhooks {
+        #[command(subcommand)]
+        action: WebhooksAction,
+    },
+    /// Manage Elastic Yield cluster listings, access requests, reclaim, and partner nodes
+    Yield {
+        #[command(subcommand)]
+        action: YieldAction,
+    },
+    /// Manage GPU Compute Pods, ports, SSH tokens, and remote execution
+    Pods {
+        #[command(subcommand)]
+        action: PodsAction,
+    },
+    /// Manage and validate custom evaluators
+    Evaluators {
+        #[command(subcommand)]
+        action: EvaluatorsAction,
+    },
+    /// Inspect pre-reserved Dedicated AI Cluster Capacity Reservations and check remaining capacity
+    #[command(alias = "cr")]
+    Reservations {
+        #[command(subcommand)]
+        action: ReservationsAction,
     },
     /// Emit machine-readable clap CLI schema JSON for documentation generation
     #[command(hide = true, name = "_cli-schema")]
@@ -639,6 +814,173 @@ pub enum ClustersAction {
         #[command(subcommand)]
         action: ClusterMaintenanceWindowsAction,
     },
+    /// Inspect available Dedicated AI Cluster hardware catalog and configurations
+    Catalog,
+    /// Inspect regional shared storage availability for Dedicated AI Clusters
+    StorageAvailability,
+    /// Request a deterministic Dedicated AI Cluster quote (supports --reservation or --spec)
+    Quote {
+        /// Accelerator SKU (e.g. b200, h200, h100, a100, l4)
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        gpu: Option<String>,
+        /// Number of accelerators
+        #[arg(long = "gpus", alias = "xpu-count")]
+        gpus: Option<u32>,
+        /// Cloud region (e.g. us-central1)
+        #[arg(long)]
+        region: Option<String>,
+        /// Contract term in months (default: 1)
+        #[arg(long)]
+        term_months: Option<u32>,
+        /// Owned Capacity Reservation ID (cr_...) to bind & validate against
+        #[arg(long = "reservation", alias = "reservation-id")]
+        reservation_id: Option<String>,
+        /// Optional provider reservation name
+        #[arg(long)]
+        reservation_name: Option<String>,
+        /// Reservation lock mode: specific_locked, full_lock, or unlocked_shared
+        #[arg(long, value_parser = ["specific_locked", "full_lock", "unlocked_shared"])]
+        reservation_lock_mode: Option<String>,
+        /// Optional storage tier
+        #[arg(long)]
+        storage_tier: Option<String>,
+        /// Optional Managed Lustre capacity in GiB
+        #[arg(long)]
+        lustre_gib: Option<u64>,
+        /// Optional inline JSON object or path to a JSON spec file (merged with explicit flags)
+        #[arg(long)]
+        spec: Option<String>,
+    },
+    /// Provision a new Dedicated AI Cluster (directly via flags, tagged to --reservation, or from --spec)
+    Create {
+        /// Human-friendly Dedicated AI Cluster name
+        #[arg(long)]
+        name: Option<String>,
+        /// Accelerator SKU (e.g. b200, h200, h100, a100, l4)
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        gpu: Option<String>,
+        /// Number of accelerators
+        #[arg(long = "gpus", alias = "xpu-count")]
+        gpus: Option<u32>,
+        /// Cloud region (e.g. us-central1)
+        #[arg(long)]
+        region: Option<String>,
+        /// Contract term in months (default: 1)
+        #[arg(long)]
+        term_months: Option<u32>,
+        /// Owned Capacity Reservation ID (cr_...) to tag & deduct capacity from
+        #[arg(long = "reservation", alias = "reservation-id")]
+        reservation_id: Option<String>,
+        /// Optional provider reservation name
+        #[arg(long)]
+        reservation_name: Option<String>,
+        /// Reservation lock mode: specific_locked, full_lock, or unlocked_shared
+        #[arg(long, value_parser = ["specific_locked", "full_lock", "unlocked_shared"])]
+        reservation_lock_mode: Option<String>,
+        /// Optional commercial contract ID
+        #[arg(long)]
+        contract_id: Option<String>,
+        /// Optional storage tier
+        #[arg(long)]
+        storage_tier: Option<String>,
+        /// Optional Managed Lustre capacity in GiB
+        #[arg(long)]
+        lustre_gib: Option<u64>,
+        /// Optional inline JSON object or path to a JSON spec file (merged with explicit flags)
+        #[arg(long)]
+        spec: Option<String>,
+    },
+    /// Delete a Dedicated AI Cluster (requires --yes)
+    Delete {
+        cluster_id: String,
+        #[arg(long, default_value_t = false)]
+        yes: bool,
+    },
+    /// View cluster provisioning and lifecycle logs
+    Logs {
+        cluster_id: String,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+    },
+    /// View current cluster provisioning pipeline status
+    ProvisioningStatus {
+        cluster_id: String,
+    },
+    /// View cluster observability summary
+    Observability {
+        cluster_id: String,
+    },
+    /// View cluster declarative infrastructure manifests
+    Manifests {
+        cluster_id: String,
+    },
+    /// Fetch unified customer-sanitized cluster attestation posture
+    Attestation {
+        cluster_id: String,
+    },
+    /// Formal Dedicated AI Cluster validation runs, exports, handoff, and cryptographic attestation
+    Validation {
+        #[command(subcommand)]
+        action: ClusterValidationAction,
+    },
+    /// Self-serve on-demand active health checks (GPU, NCCL, NIC loopback, Storage v2, Diagnostics)
+    #[command(alias = "hc")]
+    HealthChecks {
+        #[command(subcommand)]
+        action: ClusterHealthChecksAction,
+    },
+    /// Inspect hardware fault incidents, approve drains, and configure remediation policy
+    HardwareFaults {
+        #[command(subcommand)]
+        action: ClusterHardwareFaultsAction,
+    },
+    /// Manage cluster Grafana observability configuration
+    Grafana {
+        #[command(subcommand)]
+        action: ClusterGrafanaAction,
+    },
+    /// List, install, upgrade, or uninstall managed cluster add-ons
+    Addons {
+        #[command(subcommand)]
+        action: ClusterAddonsAction,
+    },
+    /// Configure cluster audit log retention, OIDC identity, and external SIEM sinks
+    AuditConfig {
+        #[command(subcommand)]
+        action: ClusterAuditConfigAction,
+    },
+    /// Manage cluster SSH access and authorized keys
+    Ssh {
+        #[command(subcommand)]
+        action: ClusterSshAction,
+    },
+    /// Manage cluster storage sizing, Lustre resize, and S3/object mounts
+    Storage {
+        #[command(subcommand)]
+        action: ClusterStorageAction,
+    },
+    /// Update cluster firewall rules
+    Firewall {
+        cluster_id: String,
+        /// Inline JSON object or path to a JSON spec file
+        #[arg(long)]
+        spec: String,
+    },
+    /// Manage cluster PrivateLink endpoints
+    PrivateLinks {
+        #[command(subcommand)]
+        action: ClusterPrivateLinksAction,
+    },
+    /// Manage Kubernetes/GPU cluster upgrades, rollbacks, and maintenance policy
+    Upgrade {
+        #[command(subcommand)]
+        action: ClusterUpgradeAction,
+    },
+    /// Manage approved companies and operator delegations for a cluster
+    Access {
+        #[command(subcommand)]
+        action: ClusterAccessAction,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -986,7 +1328,7 @@ pub enum SchedulerAction {
         runtime_hours: f64,
         #[arg(long)]
         deadline_hours: Option<f64>,
-        #[arg(long, default_value_t = 2)]
+        #[arg(long, default_value_t = 8)]
         max_attempts: u32,
         #[arg(long)]
         max_hourly_price_usd: Option<String>,
@@ -1037,5 +1379,530 @@ pub enum AuditAction {
         export_format: String,
         #[arg(long)]
         out: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterValidationAction {
+    /// List formal validation runs for a Dedicated AI Cluster
+    List { cluster_id: String },
+    /// Start a formal ORNN + Storage v2 validation run
+    #[command(alias = "create")]
+    Start {
+        cluster_id: String,
+        /// Customer reference label for formal validation handoff
+        #[arg(long)]
+        customer_reference: Option<String>,
+        /// Optional contract reference identifier
+        #[arg(long)]
+        contract_reference: Option<String>,
+        /// Optional prior validation run ID that this run supersedes
+        #[arg(long)]
+        supersedes_run_id: Option<String>,
+        /// Validation profile: standard (default) or deep
+        #[arg(long, default_value = "standard", value_parser = ["standard", "deep"])]
+        profile: String,
+        /// Optional baseline ID to pin for scoring
+        #[arg(long)]
+        baseline_id: Option<String>,
+        /// Inline JSON object or path to a JSON request spec (overrides individual flags when provided)
+        #[arg(long)]
+        spec: Option<String>,
+        /// Poll until the validation run reaches a terminal verdict
+        #[arg(long, default_value_t = false)]
+        wait: bool,
+        /// Poll timeout in seconds when --wait is set
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+    },
+    /// Fetch a single formal validation run including its tri-state verdict and evidence manifest
+    Get { cluster_id: String, run_id: String },
+    /// Export a formal validation report (json, csv, html, pdf, or zip)
+    Export {
+        cluster_id: String,
+        run_id: String,
+        #[arg(long = "export-format", alias = "type", default_value = "json", value_parser = ["json", "csv", "html", "pdf", "zip"])]
+        export_format: String,
+        /// Atomic file destination for the exported report
+        #[arg(long)]
+        out: Option<String>,
+    },
+    /// Download a customer-visible validation artifact
+    #[command(alias = "artifact-download")]
+    Artifact {
+        cluster_id: String,
+        run_id: String,
+        artifact_id: String,
+        #[arg(long)]
+        out: Option<String>,
+    },
+    /// Advance formal cluster handoff bound to a verified package SHA-256 (release, deliver, or acknowledge)
+    Handoff {
+        cluster_id: String,
+        run_id: String,
+        #[arg(long, value_parser = ["release", "deliver", "acknowledge"])]
+        action: String,
+        #[arg(long = "package-sha256")]
+        package_sha256: String,
+    },
+    /// Import customer-side acceptance evidence for a validation run
+    CustomerAcceptance {
+        cluster_id: String,
+        run_id: String,
+        /// Inline JSON object or path to a JSON acceptance payload
+        #[arg(long)]
+        spec: String,
+    },
+    /// Cancel an in-progress validation run
+    Cancel { cluster_id: String, run_id: String },
+    /// Fetch the signed DSSE cryptographic attestation envelope for a validation run
+    Attestation {
+        cluster_id: String,
+        run_id: String,
+        #[arg(long)]
+        out: Option<String>,
+    },
+    /// Verify a DSSE attestation envelope online against the Grid API or offline by digest
+    Verify {
+        cluster_id: String,
+        run_id: String,
+        /// Optional path or inline JSON of a previously saved DSSE attestation envelope (fetches live if omitted)
+        #[arg(long)]
+        envelope: Option<String>,
+        /// Perform offline digest/statement integrity check without calling the verification endpoint
+        #[arg(long, default_value_t = false)]
+        offline: bool,
+        /// Optional expected package SHA-256 to bind during verification
+        #[arg(long = "package-sha256")]
+        package_sha256: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterHealthChecksAction {
+    /// Inspect the catalog of available self-serve cluster active health checks
+    Catalog { cluster_id: String },
+    /// List self-serve active health check runs for a cluster
+    List {
+        cluster_id: String,
+        #[arg(long)]
+        limit: Option<u32>,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Launch a self-serve active health check run on a cluster
+    #[command(alias = "start")]
+    Run {
+        cluster_id: String,
+        /// Health check ID from `health-checks catalog` (e.g. single_node_nccl, single_node_nccl_ib_fallback, storage_perf, ornn_standard, ornn_deep)
+        #[arg(long = "check")]
+        check_type: String,
+        /// Diagnostic profile: standard or deep
+        #[arg(long, default_value = "standard", value_parser = ["standard", "deep"])]
+        profile: String,
+        /// Target node aliases (repeatable; defaults to all eligible nodes)
+        #[arg(long = "node")]
+        nodes: Vec<String>,
+        /// Execution mode: read_only (default) or exclusive
+        #[arg(long, default_value = "read_only", value_parser = ["read_only", "exclusive"])]
+        mode: String,
+        /// Explicit confirmation for disruptive / exclusive checks
+        #[arg(long, default_value_t = false)]
+        destructive: bool,
+        /// Shared storage directory path for storage_benchmark
+        #[arg(long)]
+        storage_dir: Option<String>,
+        /// Physical local NVMe block device path for storage_benchmark
+        #[arg(long)]
+        local_nvme_device: Option<String>,
+        /// Optional baseline ID to score against
+        #[arg(long)]
+        baseline_id: Option<String>,
+        /// Number of captures (1..=3)
+        #[arg(long, default_value_t = 1)]
+        captures: u32,
+        /// Cooldown seconds between captures
+        #[arg(long, default_value_t = 30)]
+        cooldown_seconds: u32,
+        /// Inline JSON object or path to a JSON request spec (overrides flags)
+        #[arg(long)]
+        spec: Option<String>,
+        /// Poll until the active health check run reaches a terminal status
+        #[arg(long, default_value_t = false)]
+        wait: bool,
+        /// Poll timeout in seconds when --wait is set
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+    },
+    /// Get detailed status, per-node results, and verdict for a self-serve health check run
+    Get {
+        cluster_id: String,
+        check_run_id: String,
+    },
+    /// Fetch sanitized stdout/stderr output for a specific node alias in a health check run
+    NodeOutput {
+        cluster_id: String,
+        check_run_id: String,
+        node_alias: String,
+    },
+    /// Cancel a running self-serve health check
+    Cancel {
+        cluster_id: String,
+        check_run_id: String,
+    },
+    /// Export a self-serve health check report (json, csv, html, or pdf)
+    Export {
+        cluster_id: String,
+        check_run_id: String,
+        #[arg(long = "export-format", alias = "type", default_value = "json", value_parser = ["json", "csv", "html", "pdf"])]
+        export_format: String,
+        #[arg(long)]
+        out: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterHardwareFaultsAction {
+    List {
+        cluster_id: String,
+    },
+    ApproveDrain {
+        cluster_id: String,
+        incident_id: String,
+    },
+    PolicyGet {
+        cluster_id: String,
+    },
+    PolicySet {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterGrafanaAction {
+    Get {
+        cluster_id: String,
+    },
+    Update {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterAddonsAction {
+    List {
+        cluster_id: String,
+    },
+    Install {
+        cluster_id: String,
+        addon_id: String,
+        #[arg(long)]
+        spec: Option<String>,
+    },
+    Upgrade {
+        cluster_id: String,
+        addon_id: String,
+        #[arg(long)]
+        spec: Option<String>,
+    },
+    Uninstall {
+        cluster_id: String,
+        addon_id: String,
+        #[arg(long)]
+        spec: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterAuditConfigAction {
+    Get {
+        cluster_id: String,
+    },
+    Set {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    OidcIdentity {
+        cluster_id: String,
+    },
+    SinksList {
+        cluster_id: String,
+    },
+    SinksCreate {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    SinksVerify {
+        cluster_id: String,
+        sink_id: String,
+    },
+    SinksDelete {
+        cluster_id: String,
+        sink_id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterSshAction {
+    Info {
+        cluster_id: String,
+    },
+    KeysSet {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    NodeAccessSet {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterStorageAction {
+    Update {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    LustreResize {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    S3MountsList {
+        cluster_id: String,
+    },
+    S3MountsCreate {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    S3MountsVerify {
+        cluster_id: String,
+        mount_id: String,
+    },
+    S3MountsDelete {
+        cluster_id: String,
+        mount_id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterPrivateLinksAction {
+    List {
+        cluster_id: String,
+    },
+    Create {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    Verify {
+        cluster_id: String,
+        link_id: String,
+    },
+    Delete {
+        cluster_id: String,
+        link_id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterUpgradeAction {
+    Paths {
+        cluster_id: String,
+    },
+    Trigger {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    Status {
+        cluster_id: String,
+        operation_id: String,
+    },
+    Rollback {
+        cluster_id: String,
+        upgrade_id: String,
+    },
+    MaintenancePolicySet {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ClusterAccessAction {
+    ApprovalsList {
+        cluster_id: String,
+    },
+    ApprovalsCreate {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    ApprovalsRevoke {
+        cluster_id: String,
+        approval_id: String,
+    },
+    DelegationsList {
+        cluster_id: String,
+    },
+    DelegationsCreate {
+        cluster_id: String,
+        #[arg(long)]
+        spec: String,
+    },
+    DelegationsRevoke {
+        cluster_id: String,
+        delegation_id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BenchAction {
+    /// Inspect local host hardware, RDMA HCAs, GPUs, and required qualification binaries (offline, zero-GPU safe)
+    Info,
+    /// List immutable 7-tuple SKU reference baselines (from the Grid API, or embedded via --local)
+    Baselines {
+        /// Read embedded offline baselines without contacting the Grid API
+        #[arg(long, default_value_t = false)]
+        local: bool,
+    },
+    /// Run local GPU, NCCL, NIC loopback, and Storage v2 qualification stages (Pass=0, Fail=1, Incomplete=22)
+    Run {
+        #[arg(long, default_value = "standard", value_parser = ["standard", "deep"])]
+        profile: String,
+        #[arg(long)]
+        baseline_id: Option<String>,
+        #[arg(long)]
+        sku: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        captures: u32,
+        #[arg(long, default_value_t = 30)]
+        cooldown_seconds: u32,
+        #[arg(long, default_value_t = false)]
+        nccl_only: bool,
+        #[arg(long, default_value_t = false)]
+        nic_loopback: bool,
+        #[arg(long)]
+        storage_dir: Option<String>,
+        #[arg(long)]
+        local_nvme: Option<String>,
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+        /// Write the JSON benchmark report atomically to this path
+        #[arg(long)]
+        out: Option<String>,
+        /// Write a self-contained zero-CDN inline-SVG HTML report to this path
+        #[arg(long)]
+        html: Option<String>,
+        /// Write a CSV scorecard to this path
+        #[arg(long)]
+        csv: Option<String>,
+        /// Upload the benchmark run to the Grid API after completion
+        #[arg(long, default_value_t = false)]
+        upload: bool,
+        /// Optional cluster ID to associate with the uploaded benchmark run
+        #[arg(long)]
+        cluster_id: Option<String>,
+    },
+    /// Compute deterministic weakest-GPU FWDI-I / FWDI-T composite scores offline from a JSON metrics file
+    Score {
+        /// Path to JSON file containing a per-GPU metrics array or benchmark payload
+        #[arg(long)]
+        input: String,
+        #[arg(long)]
+        baseline_id: Option<String>,
+        #[arg(long)]
+        sku: Option<String>,
+    },
+    /// Render terminal, zero-CDN inline-SVG HTML, or CSV reports from a saved forward.bench.v1 JSON file
+    Report {
+        #[arg(long)]
+        input: String,
+        #[arg(long)]
+        html: Option<String>,
+        #[arg(long)]
+        csv: Option<String>,
+    },
+    /// Verify a benchmark JSON report against immutable baselines and anti-downgrade rules on the Grid API
+    Verify {
+        /// Inline JSON or path to a benchmark report JSON file
+        #[arg(long)]
+        input: String,
+    },
+    /// Upload a benchmark report JSON file to the Grid API with idempotency and anti-downgrade enforcement
+    Upload {
+        /// Inline JSON or path to a benchmark report JSON file
+        #[arg(long)]
+        input: String,
+        #[arg(long)]
+        cluster_id: Option<String>,
+    },
+    /// List recorded benchmark runs
+    List {
+        #[arg(long)]
+        cluster_id: Option<String>,
+        #[arg(long)]
+        limit: Option<u32>,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Fetch a recorded benchmark run by ID
+    Get { run_id: String },
+    /// Fetch the signed DSSE cryptographic attestation envelope for a benchmark run
+    Attestation {
+        run_id: String,
+        #[arg(long)]
+        out: Option<String>,
+    },
+    /// Verify a benchmark run's DSSE cryptographic attestation (online or --offline)
+    VerifyAttestation {
+        run_id: String,
+        /// Optional path or inline JSON of a saved DSSE attestation envelope
+        #[arg(long)]
+        envelope: Option<String>,
+        /// Verify payload digest and statement integrity locally without contacting the server
+        #[arg(long, default_value_t = false)]
+        offline: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReservationsAction {
+    /// List pre-reserved Capacity Reservations owned by your organization
+    List {
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        region: Option<String>,
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        accelerator_type: Option<String>,
+        #[arg(long)]
+        limit: Option<u32>,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Inspect a single Capacity Reservation including available GPUs and bound clusters
+    Get { reservation_id: String },
+    /// Preflight check whether a GPU allocation fits inside a Capacity Reservation
+    Check {
+        reservation_id: String,
+        #[arg(long = "gpus")]
+        gpu_count: u32,
+        #[arg(long = "gpu", alias = "accelerator-type")]
+        accelerator_type: Option<String>,
+        #[arg(long)]
+        region: Option<String>,
     },
 }

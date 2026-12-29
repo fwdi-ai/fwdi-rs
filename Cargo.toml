@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/fwdi-client",
+    "crates/fwdi-bench",
     "crates/fwdi-cli",
     "crates/fwdi",
 ]
@@ -9,7 +10,7 @@ members = [
 [workspace.package]
 version = "0.2.3"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 license = "Apache-2.0"
 repository = "https://github.com/fwdi-ai/fwdi-rs"
 homepage = "https://docs.fwdi.ai"

@@ -1,6 +1,8 @@
 pub mod ai;
+pub mod clusters_ext;
 pub mod identity;
 pub mod infra;
+pub mod platform;
 pub mod types;
 
 pub use types::{

@@ -150,6 +150,15 @@ const PREFERRED_ARRAY_KEYS: &[&str] = &[
     "leaderboard",
     "results",
     "checks",
+    "baselines",
+    "addons",
+    "sinks",
+    "faults",
+    "incidents",
+    "mounts",
+    "links",
+    "delegations",
+    "reservations",
 ];
 
 fn format_table(value: &Value) -> String {
