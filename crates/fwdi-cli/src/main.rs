@@ -81,10 +81,72 @@ fn find_python_only_handoff(raw_args: &[String]) -> Option<String> {
         if PYTHON_ONLY_COMMANDS.contains(&tok) {
             let tail = raw_args[idx..].join(" ");
             return Some(format!(
-                "Command `{tok}` is currently provided by the Python CLI (`fwdi`). Run it with:\n  uvx fwdi {tail}\n(or install via `uv tool install fwdi`)."
+                "Command `{tok}` requires the Forward Python SDK (`pip install fwdi`) because it loads your local Python files. Run:\n  python3 -m fwdi.local_cli {tail}\n(or `uvx --from fwdi python -m fwdi.local_cli {tail}`)."
             ));
         }
         return None;
+    }
+    None
+}
+
+fn find_python_local_args(raw_args: &[String]) -> Option<Vec<String>> {
+    let mut idx = 1usize;
+    while idx < raw_args.len() {
+        let tok = raw_args[idx].as_str();
+        if matches!(
+            tok,
+            "-o" | "--output"
+                | "--format"
+                | "--fields"
+                | "--profile"
+                | "--base-url"
+                | "--grid-url"
+                | "--auth-url"
+                | "--org-id"
+                | "--idempotency-key"
+        ) {
+            idx += 2;
+            continue;
+        }
+        if tok.starts_with('-') {
+            idx += 1;
+            continue;
+        }
+        if PYTHON_ONLY_COMMANDS.contains(&tok) {
+            return Some(raw_args[idx..].to_vec());
+        }
+        return None;
+    }
+    None
+}
+
+fn exec_python_local_subcommand(tail_args: &[String]) -> Option<ExitCode> {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Ok(custom) = std::env::var("FWDI_PYTHON")
+        && !custom.trim().is_empty()
+    {
+        candidates.push(custom);
+    }
+    candidates.push("python3".to_string());
+    candidates.push("python".to_string());
+
+    for py in candidates {
+        let probe = std::process::Command::new(&py)
+            .args(["-c", "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('fwdi.local_cli') else 1)"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if matches!(probe, Ok(s) if s.success()) {
+            let status = std::process::Command::new(&py)
+                .arg("-m")
+                .arg("fwdi.local_cli")
+                .args(tail_args)
+                .status();
+            return match status {
+                Ok(s) => Some(ExitCode::from(s.code().unwrap_or(1).clamp(0, 255) as u8)),
+                Err(_) => None,
+            };
+        }
     }
     None
 }
@@ -619,12 +681,56 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     return Err(ClientError::Config("org_id must not be empty".to_string()));
                 }
                 let entry = stored.profiles.entry(active_pname.clone()).or_default();
+                let mut token_rotated = false;
+                if let Some(rt) = entry
+                    .refresh_token
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                {
+                    let auth_url = cli
+                        .auth_url
+                        .clone()
+                        .or_else(|| env_first(&["FWDI_AUTH_URL", "FORWARD_AUTH_URL"]))
+                        .or_else(|| entry.auth_url.clone())
+                        .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
+                    let grid_url = cli
+                        .grid_url
+                        .clone()
+                        .or_else(|| env_first(&["FWDI_GRID_URL", "FORWARD_GRID_URL"]))
+                        .or_else(|| entry.grid_url.clone());
+                    let cid = entry
+                        .oauth_client_id
+                        .as_deref()
+                        .or(entry.client_id.as_deref())
+                        .unwrap_or("fwdi-cli");
+                    let http = reqwest::Client::builder()
+                        .timeout(std::time::Duration::from_secs(30))
+                        .user_agent(concat!("fwdi-cli/", env!("CARGO_PKG_VERSION")))
+                        .build()?;
+                    let rotated = fwdi_client::refresh_oauth_token(
+                        &http,
+                        &auth_url,
+                        &rt,
+                        Some(cid),
+                        Some(&cleaned),
+                        grid_url.as_deref(),
+                    )
+                    .await?;
+                    entry.access_token = Some(rotated.access_token);
+                    if let Some(new_rt) = rotated.refresh_token.filter(|s| !s.trim().is_empty()) {
+                        entry.refresh_token = Some(new_rt);
+                    }
+                    token_rotated = true;
+                }
                 entry.org_id = Some(cleaned.clone());
                 let saved = save_config(&stored)?;
                 serde_json::json!({
                     "status": "switched",
                     "profile": active_pname,
                     "orgId": cleaned,
+                    "tokenRotated": token_rotated,
                     "configPath": saved.display().to_string(),
                 })
             }
@@ -2110,11 +2216,16 @@ async fn main() -> ExitCode {
     let matches = match augmented.clone().try_get_matches_from(&raw_args) {
         Ok(m) => m,
         Err(err) => {
-            if err.kind() == clap::error::ErrorKind::InvalidSubcommand
-                && let Some(handoff) = find_python_only_handoff(&raw_args)
-            {
-                eprintln!("{handoff}");
-                return ExitCode::from(CliExitCode::Usage as u8);
+            if err.kind() == clap::error::ErrorKind::InvalidSubcommand {
+                if let Some(tail) = find_python_local_args(&raw_args)
+                    && let Some(code) = exec_python_local_subcommand(&tail)
+                {
+                    return code;
+                }
+                if let Some(handoff) = find_python_only_handoff(&raw_args) {
+                    eprintln!("{handoff}");
+                    return ExitCode::from(CliExitCode::Usage as u8);
+                }
             }
             err.exit();
         }
@@ -2132,7 +2243,15 @@ async fn main() -> ExitCode {
             _ => clap_complete::Shell::Bash,
         };
         let mut gen_cmd = augmented;
-        clap_complete::generate(shell, &mut gen_cmd, "fwdi", &mut std::io::stdout());
+        let mut buf: Vec<u8> = Vec::new();
+        clap_complete::generate(shell, &mut gen_cmd, "fwdi", &mut buf);
+        use std::io::Write as _;
+        if let Err(err) = std::io::stdout().write_all(&buf)
+            && err.kind() != std::io::ErrorKind::BrokenPipe
+        {
+            eprintln!("error: failed writing completions: {err}");
+            return ExitCode::from(CliExitCode::Error as u8);
+        }
         return ExitCode::from(CliExitCode::Ok as u8);
     }
 
@@ -2796,7 +2915,7 @@ mod tests {
             "start".to_string(),
         ])
         .expect("expected handoff for local");
-        assert!(handoff.contains("uvx fwdi local start"));
+        assert!(handoff.contains("python3 -m fwdi.local_cli local start"));
         assert!(
             find_python_only_handoff(&[
                 "fwdi".to_string(),
