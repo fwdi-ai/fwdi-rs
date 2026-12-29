@@ -2,9 +2,9 @@ schemaVersion: 1
 contractVersion: 1.0.0-alpha.1
 contractSha256: 51aaedc96c80ac0d5689abd3dcba949e1e853d29c8ad79e1b6c90edb11492e02
 totalCommands: 442
-nativeCommands: 161
-mappedCommands: 281
-optionPatches: 51
+nativeCommands: 178
+mappedCommands: 264
+optionPatches: 60
 commands:
 - command: agent cancel
   kind: native
@@ -2342,14 +2342,8 @@ commands:
   - --gpu
   replaces: compute list
 - command: compute pods availability
-  kind: api_op
+  kind: native
   area: On-demand compute
-  method: GET
-  path: /v1/compute/availability
-  host: grid
-  operation_id: getComputeAvailability
-  tool: ''
-  path_params: []
   options:
   - --available-only
   - --capacity
@@ -2357,17 +2351,15 @@ commands:
   - --kind
   - --residency
   - --sku
-  confirm: false
-  summary: Get Compute Availability
+  addedOptions:
+  - --capacity
+  - --cloud
+  - --kind
+  - --residency
+  replaces: compute pods availability
 - command: compute pods create
-  kind: api_op
+  kind: native
   area: On-demand compute
-  method: POST
-  path: /v1/compute/pods
-  host: grid
-  operation_id: createComputePod
-  tool: ''
-  path_params: []
   options:
   - --allow-fallback-to-on-demand
   - --allow-my-ip
@@ -2399,59 +2391,64 @@ commands:
   - --ssh-key
   - --vcpus
   - --volume
-  confirm: false
-  summary: Create Compute Pod
+  addedOptions:
+  - --allow-fallback-to-on-demand
+  - --allow-my-ip
+  - --arch
+  - --arg
+  - --capacity
+  - --cloud
+  - --command
+  - --disk-gib
+  - --env
+  - --ephemeral-disk-gib
+  - --gpu-count
+  - --image
+  - --image-pull-secret
+  - --interruption-policy
+  - --kind
+  - --max-price
+  - --memory-gib
+  - --my-ip
+  - --name
+  - --port
+  - --price-quote-token
+  - --region
+  - --residency
+  - --secret-ref
+  - --sku
+  - --ssh
+  - --ssh-allow-cidr
+  - --ssh-key
+  - --vcpus
+  - --volume
+  replaces: compute pods create
 - command: compute pods delete
-  kind: api_op
+  kind: native
   area: On-demand compute
-  method: DELETE
-  path: /v1/compute/pods/{pod_id}
-  host: grid
-  operation_id: deleteComputePod
-  tool: ''
-  path_params:
-  - pod_id
   options: []
-  confirm: true
-  summary: Delete Compute Pod
+  addedOptions: []
+  replaces: compute pods delete
 - command: compute pods exec
-  kind: api_op
+  kind: native
   area: On-demand compute
-  method: POST
-  path: /v1/compute/pods/{pod_id}/exec
-  host: grid
-  operation_id: execComputePod
-  tool: ''
-  path_params:
-  - pod_id
   options:
   - --env
+  - --spec
   - --timeout
   - --workdir
-  confirm: false
-  summary: Exec Compute Pod
+  addedOptions:
+  - --env
+  replaces: compute pods exec
 - command: compute pods get
-  kind: api_op
+  kind: native
   area: On-demand compute
-  method: GET
-  path: /v1/compute/pods/{pod_id}
-  host: grid
-  operation_id: getComputePod
-  tool: ''
-  path_params:
-  - pod_id
   options: []
-  confirm: false
-  summary: Get Compute Pod
+  addedOptions: []
+  replaces: compute pods get
 - command: compute pods list
-  kind: api_op
+  kind: native
   area: On-demand compute
-  method: GET
-  path: /v1/compute/pods
-  host: grid
-  operation_id: listComputePods
-  tool: ''
-  path_params: []
   options:
   - --capacity
   - --cloud
@@ -2459,40 +2456,32 @@ commands:
   - --limit
   - --region
   - --status
-  confirm: false
-  summary: List Compute Pods
+  addedOptions:
+  - --capacity
+  - --cloud
+  - --kind
+  replaces: compute pods list
 - command: compute pods ports
-  kind: api_op
+  kind: native
   area: On-demand compute
-  method: GET
-  path: /v1/compute/pods/{pod_id}/ports
-  host: grid
-  operation_id: listComputePodPorts
-  tool: ''
-  path_params:
-  - pod_id
   options: []
-  confirm: false
-  summary: List Compute Pod Ports
+  addedOptions: []
+  replaces: compute pods ports
 - command: compute pods ssh
-  kind: ssh_connect
+  kind: native
   area: On-demand compute
-  method: POST
-  path: /v1/compute/pods/{pod_id}/ssh-token
-  host: grid
-  operation_id: createComputePodSshToken
-  tool: ''
-  path_params:
-  - pod_id
   options:
   - --allow-cidr
   - --allow-my-ip
   - --my-ip
   - --print-command
+  - --spec
   - --ssh-key
   - --ttl
-  confirm: false
-  summary: Create Compute Pod Ssh Token
+  addedOptions:
+  - --allow-my-ip
+  - --my-ip
+  replaces: compute pods ssh
 - command: compute skus
   kind: native
   area: On-demand compute
@@ -3228,14 +3217,8 @@ commands:
   addedOptions: []
   replaces: onboarding status
 - command: pods availability
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: GET
-  path: /v1/compute/availability
-  host: grid
-  operation_id: getComputeAvailability
-  tool: ''
-  path_params: []
   options:
   - --available-only
   - --capacity
@@ -3243,8 +3226,12 @@ commands:
   - --kind
   - --residency
   - --sku
-  confirm: false
-  summary: Get Compute Availability
+  addedOptions:
+  - --capacity
+  - --cloud
+  - --kind
+  - --residency
+  replaces: pods availability
 - command: pods create
   kind: native
   area: Workspace & audit
@@ -3274,7 +3261,6 @@ commands:
   - --residency
   - --secret-ref
   - --sku
-  - --spec
   - --ssh
   - --ssh-allow-cidr
   - --ssh-key
@@ -3328,8 +3314,6 @@ commands:
   - --workdir
   addedOptions:
   - --env
-  - --timeout
-  - --workdir
   replaces: pods exec
 - command: pods get
   kind: native
@@ -3351,9 +3335,6 @@ commands:
   - --capacity
   - --cloud
   - --kind
-  - --limit
-  - --region
-  - --status
   replaces: pods list
 - command: pods ports
   kind: native
@@ -3362,24 +3343,20 @@ commands:
   addedOptions: []
   replaces: pods ports
 - command: pods ssh
-  kind: ssh_connect
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/compute/pods/{pod_id}/ssh-token
-  host: grid
-  operation_id: createComputePodSshToken
-  tool: ''
-  path_params:
-  - pod_id
   options:
   - --allow-cidr
   - --allow-my-ip
   - --my-ip
   - --print-command
+  - --spec
   - --ssh-key
   - --ttl
-  confirm: false
-  summary: Create Compute Pod Ssh Token
+  addedOptions:
+  - --allow-my-ip
+  - --my-ip
+  replaces: pods ssh
 - command: policy governance diff
   kind: api_op
   area: Workspace & audit
@@ -3713,18 +3690,11 @@ commands:
   confirm: true
   summary: Suspend Reseller Sub Organization
 - command: sandbox checkpoint
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/sandboxes/{sandbox_id}/checkpoint
-  host: grid
-  operation_id: checkpointSandbox
-  tool: ''
-  path_params:
-  - sandbox_id
   options: []
-  confirm: false
-  summary: Checkpoint Sandbox
+  addedOptions: []
+  replaces: sandbox checkpoint
 - command: sandbox create
   kind: native
   area: Workspace & audit
@@ -3774,31 +3744,19 @@ commands:
   addedOptions: []
   replaces: sandbox list
 - command: sandbox network create
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/sandboxes/networks
-  host: grid
-  operation_id: createSandboxNetwork
-  tool: ''
-  path_params: []
   options:
   - --name
   - --rule
-  confirm: false
-  summary: Create Sandbox Network
+  addedOptions: []
+  replaces: sandbox network create
 - command: sandbox network list
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: GET
-  path: /v1/sandboxes/networks
-  host: grid
-  operation_id: listSandboxNetworks
-  tool: ''
-  path_params: []
   options: []
-  confirm: false
-  summary: List Sandbox Networks
+  addedOptions: []
+  replaces: sandbox network list
 - command: sandbox network-create
   kind: api_op
   area: Workspace & audit
@@ -3814,31 +3772,17 @@ commands:
   confirm: false
   summary: Create Sandbox Network
 - command: sandbox pause
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/sandboxes/{sandbox_id}/pause
-  host: grid
-  operation_id: pauseSandbox
-  tool: ''
-  path_params:
-  - sandbox_id
   options: []
-  confirm: false
-  summary: Pause Sandbox
+  addedOptions: []
+  replaces: sandbox pause
 - command: sandbox resume
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/sandboxes/{sandbox_id}/resume
-  host: grid
-  operation_id: resumeSandbox
-  tool: ''
-  path_params:
-  - sandbox_id
   options: []
-  confirm: false
-  summary: Resume Sandbox
+  addedOptions: []
+  replaces: sandbox resume
 - command: sandbox snapshot
   kind: native
   area: Workspace & audit
@@ -3847,25 +3791,22 @@ commands:
   addedOptions: []
   replaces: sandbox snapshot
 - command: sandbox ssh
-  kind: ssh_connect
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/sandboxes/{sandbox_id}/ssh-token
-  host: grid
-  operation_id: createSandboxSshToken
-  tool: ''
-  path_params:
-  - sandbox_id
   options:
   - --allow-cidr
   - --allow-my-ip
   - --cmd
   - --my-ip
   - --print-command
+  - --spec
   - --ssh-key
   - --ttl
-  confirm: false
-  summary: Create Sandbox Ssh Token
+  addedOptions:
+  - --allow-my-ip
+  - --cmd
+  - --my-ip
+  replaces: sandbox ssh
 - command: sandbox terminate
   kind: api_op
   area: Workspace & audit
@@ -3894,19 +3835,13 @@ commands:
   confirm: false
   summary: Create Sandbox Tunnel
 - command: sandbox upgrade-openshell
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/sandboxes/{sandbox_id}/upgrade-openshell
-  host: grid
-  operation_id: upgradeSandboxOpenshell
-  tool: ''
-  path_params:
-  - sandbox_id
   options:
   - --tier
-  confirm: false
-  summary: Upgrade Sandbox Openshell
+  addedOptions:
+  - --tier
+  replaces: sandbox upgrade-openshell
 - command: secops ai-fleet ingest
   kind: api_op
   area: SecOps
