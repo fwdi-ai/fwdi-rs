@@ -448,6 +448,7 @@ impl ForwardClient {
             act_for_org: None,
             action_request_id: None,
             auth: AuthMode::ApiKey(new_secret.clone()),
+            control_plane_auth: None,
             max_attempts: 1,
             timeout: Duration::from_secs(15),
             sleep_hook: None,

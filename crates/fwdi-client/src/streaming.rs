@@ -207,6 +207,31 @@ impl ChatCompletionStream {
                         return None;
                     }
                     SseEvent::Data(json_str) => {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_str)
+                            && let Some(err_val) = val.get("error")
+                            && !err_val.is_null()
+                        {
+                            let msg = err_val
+                                .as_str()
+                                .map(str::to_string)
+                                .or_else(|| {
+                                    err_val
+                                        .get("message")
+                                        .and_then(|v| v.as_str())
+                                        .map(str::to_string)
+                                })
+                                .unwrap_or_else(|| "Mid-stream error".to_string());
+                            self.eof = true;
+                            return Some(Err(ClientError::Api(crate::error::ForwardApiError {
+                                status_code: 500,
+                                code: "STREAM_ERROR".to_string(),
+                                message: msg,
+                                request_id: None,
+                                retryable: false,
+                                retry_after_seconds: None,
+                                missing_scope: None,
+                            })));
+                        }
                         return Some(
                             serde_json::from_str::<ChatCompletionChunk>(&json_str)
                                 .map_err(ClientError::Json),
@@ -256,6 +281,71 @@ impl ChatCompletionStream {
             if let Some(delta) = chunk.content_delta() {
                 out.push_str(delta);
             }
+        }
+        Ok(out)
+    }
+}
+
+/// Chunked binary download stream avoiding whole-file memory buffering.
+pub struct ByteDownloadStream {
+    response: reqwest::Response,
+    content_type: String,
+    expected_length: Option<u64>,
+    bytes_read: u64,
+}
+
+impl ByteDownloadStream {
+    pub(crate) fn new(response: reqwest::Response) -> Self {
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let expected_length = response.content_length();
+        Self {
+            response,
+            content_type,
+            expected_length,
+            bytes_read: 0,
+        }
+    }
+
+    pub fn content_type(&self) -> &str {
+        &self.content_type
+    }
+
+    pub fn expected_length(&self) -> Option<u64> {
+        self.expected_length
+    }
+
+    /// Yield the next chunk of bytes, returning an error if the download terminates prematurely.
+    pub async fn next_chunk(&mut self) -> Option<Result<Vec<u8>, ClientError>> {
+        match self.response.chunk().await {
+            Ok(Some(bytes)) => {
+                self.bytes_read += bytes.len() as u64;
+                Some(Ok(bytes.to_vec()))
+            }
+            Ok(None) => {
+                if let Some(expected) = self.expected_length
+                    && self.bytes_read < expected
+                {
+                    return Some(Err(ClientError::Config(format!(
+                        "Truncated download: received {} of {} expected bytes",
+                        self.bytes_read, expected
+                    ))));
+                }
+                None
+            }
+            Err(err) => Some(Err(ClientError::Transport(err))),
+        }
+    }
+
+    /// Drain all chunks into a contiguous `Vec<u8>`.
+    pub async fn collect_bytes(mut self) -> Result<Vec<u8>, ClientError> {
+        let mut out = Vec::new();
+        while let Some(chunk) = self.next_chunk().await {
+            out.extend_from_slice(&chunk?);
         }
         Ok(out)
     }

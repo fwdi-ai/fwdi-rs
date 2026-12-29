@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.3"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -18,6 +18,7 @@ homepage = "https://docs.fwdi.ai"
 [workspace.dependencies]
 base64 = "0.22"
 clap = { version = "4.5", features = ["derive", "env"] }
+clap_complete = "4.5"
 getrandom = "0.2"
 reqwest = { version = "0.12", default-features = false, features = [
     "charset",

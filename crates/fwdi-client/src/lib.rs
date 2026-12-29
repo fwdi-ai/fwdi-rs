@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod generated;
 pub mod resources;
 pub mod streaming;
 
@@ -15,6 +16,11 @@ pub use error::{
     CliExitCode, ClientError, CreateDeploymentRequest, DeploymentListResponse, DeploymentRecord,
     ForwardApiError, UpdateDeploymentRequest, mask_secret, redact_secrets,
 };
+pub use generated::catalog::{
+    CONTRACT_SHA256, CONTRACT_VERSION, OPERATIONS as CONTRACT_OPERATIONS, OperationMeta,
+    find_operation as find_contract_operation, operations_by_area as contract_operations_by_area,
+};
+pub use generated::types::{HostTarget, SCHEMA_COUNT, TypedEnvelope};
 pub use resources::{
     ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest, CreateKeyRequest,
     CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DelegateAgentRunRequest,
@@ -23,8 +29,8 @@ pub use resources::{
     validate_compute_pod_create_allowlists, validate_compute_pod_tunnel_allowlists,
 };
 pub use streaming::{
-    ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream, ChatDeltaMessage,
-    SseEvent, SseParser,
+    ByteDownloadStream, ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream,
+    ChatDeltaMessage, SseEvent, SseParser,
 };
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -59,6 +65,9 @@ pub struct ForwardClientConfig {
     pub act_for_org: Option<String>,
     pub action_request_id: Option<String>,
     pub auth: AuthMode,
+    /// Optional separate control-plane credential (`bff.fwdi.ai` / `auth.fwdi.ai`) when both an
+    /// inference API key and a human/OAuth session token are configured simultaneously.
+    pub control_plane_auth: Option<AuthMode>,
     pub max_attempts: usize,
     pub timeout: Duration,
     pub sleep_hook: Option<SleepHook>,
@@ -77,6 +86,7 @@ impl Default for ForwardClientConfig {
             act_for_org: None,
             action_request_id: None,
             auth: AuthMode::None,
+            control_plane_auth: None,
             max_attempts: 3,
             timeout: Duration::from_secs(60),
             sleep_hook: None,
@@ -89,6 +99,7 @@ impl Default for ForwardClientConfig {
 pub struct ForwardClient {
     pub(crate) http: Client,
     tokens: TokenManager,
+    control_plane_tokens: Option<TokenManager>,
     pub(crate) api_base_url: String,
     pub(crate) grid_base_url: String,
     pub(crate) auth_url: String,
@@ -114,9 +125,13 @@ impl ForwardClient {
         let api_audience = cfg.api_audience.unwrap_or_else(|| api_base_url.clone());
         let grid_audience = cfg.grid_audience.unwrap_or_else(|| grid_base_url.clone());
         let tokens = TokenManager::new(cfg.auth, http.clone());
+        let control_plane_tokens = cfg
+            .control_plane_auth
+            .map(|cp_auth| TokenManager::new(cp_auth, http.clone()));
         Ok(Self {
             http,
             tokens,
+            control_plane_tokens,
             api_base_url,
             grid_base_url,
             auth_url,
@@ -252,6 +267,24 @@ impl ForwardClient {
         base_headers
     }
 
+    fn tokens_for_base(&self, base_url: &str) -> &TokenManager {
+        let trimmed = base_url.trim_end_matches('/');
+        if trimmed != self.api_base_url
+            && let Some(cp) = &self.control_plane_tokens
+        {
+            return cp;
+        }
+        &self.tokens
+    }
+
+    fn resolve_host(&self, target: HostTarget) -> (&str, &str) {
+        match target {
+            HostTarget::Grid => (&self.grid_base_url, &self.grid_audience),
+            HostTarget::Api => (&self.api_base_url, &self.api_audience),
+            HostTarget::Auth => (&self.auth_url, &self.auth_url),
+        }
+    }
+
     /// Execute an HTTP request against a specific host/audience returning raw response text,
     /// obeying canonical retry (`Retry-After`), `Idempotency-Key` preservation, and `ForwardApiError`.
     #[allow(clippy::too_many_arguments)]
@@ -271,6 +304,7 @@ impl ForwardClient {
         ) || opts.idempotent;
         let url = Self::build_url(base_url, path, query)?;
         let base_headers = self.build_base_headers("application/json", opts);
+        let token_mgr = self.tokens_for_base(base_url);
 
         let mut refreshed = false;
         let mut attempt = 0usize;
@@ -281,7 +315,7 @@ impl ForwardClient {
                 .http
                 .request(method.clone(), url.clone())
                 .headers(base_headers.clone());
-            if let Some(token) = self.tokens.get_bearer_token(audience, refreshed).await? {
+            if let Some(token) = token_mgr.get_bearer_token(audience, refreshed).await? {
                 req = req.bearer_auth(token);
             }
             if let Some(json_body) = body {
@@ -339,6 +373,7 @@ impl ForwardClient {
         ) || opts.idempotent;
         let url = Self::build_url(base_url, path, query)?;
         let base_headers = self.build_base_headers("*/*", opts);
+        let token_mgr = self.tokens_for_base(base_url);
 
         let mut refreshed = false;
         let mut attempt = 0usize;
@@ -349,7 +384,7 @@ impl ForwardClient {
                 .http
                 .request(method.clone(), url.clone())
                 .headers(base_headers.clone());
-            if let Some(token) = self.tokens.get_bearer_token(audience, refreshed).await? {
+            if let Some(token) = token_mgr.get_bearer_token(audience, refreshed).await? {
                 req = req.bearer_auth(token);
             }
             if matches!(method, Method::POST | Method::PUT | Method::PATCH) {
@@ -626,6 +661,140 @@ impl ForwardClient {
             opts,
         )
         .await
+    }
+
+    /// Execute a generated contract operation returning a JSON value (or `{}` on 204 / empty body).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_generated_json(
+        &self,
+        target: HostTarget,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&serde_json::Value>,
+        idempotent: bool,
+        opts: Option<&RequestOptions>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let mut effective = opts.cloned().unwrap_or_default();
+        if idempotent {
+            effective.idempotent = true;
+        }
+        let (base, aud) = self.resolve_host(target);
+        let (raw, _headers) = self
+            .execute_text(base, aud, method, path, query, body, &effective)
+            .await?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(serde_json::json!({}));
+        }
+        match serde_json::from_str::<serde_json::Value>(trimmed) {
+            Ok(v) => Ok(v),
+            Err(_) => Ok(serde_json::Value::String(raw)),
+        }
+    }
+
+    /// Execute a generated binary download operation returning raw bytes.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_generated_bytes(
+        &self,
+        target: HostTarget,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        idempotent: bool,
+        opts: Option<&RequestOptions>,
+    ) -> Result<Vec<u8>, ClientError> {
+        let mut effective = opts.cloned().unwrap_or_default();
+        if idempotent {
+            effective.idempotent = true;
+        }
+        let (base, aud) = self.resolve_host(target);
+        let (bytes, _headers) = self
+            .execute_bytes(base, aud, method, path, query, &effective)
+            .await?;
+        Ok(bytes)
+    }
+
+    /// Open a streaming binary download without loading the entire response into memory.
+    pub async fn download_stream(
+        &self,
+        target: HostTarget,
+        path: &str,
+        query: &[(String, String)],
+        opts: &RequestOptions,
+    ) -> Result<ByteDownloadStream, ClientError> {
+        let (base, aud) = self.resolve_host(target);
+        let url = Self::build_url(base, path, query)?;
+        let base_headers = self.build_base_headers("*/*", opts);
+        let token_mgr = self.tokens_for_base(base);
+        let mut req = self.http.request(Method::GET, url).headers(base_headers);
+        if let Some(token) = token_mgr.get_bearer_token(aud, false).await? {
+            req = req.bearer_auth(token);
+        }
+        let resp = req.send().await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(ByteDownloadStream::new(resp));
+        }
+        let hdrs = resp.headers().clone();
+        let body = resp.text().await?;
+        Err(ForwardApiError::from_http(status.as_u16(), &hdrs, &body).into())
+    }
+
+    /// Contract-driven lifecycle poller honoring `X-Poll-After`, terminal states, and awaiting-human states.
+    pub async fn wait_for_lifecycle(
+        &self,
+        target: HostTarget,
+        path: &str,
+        terminal_states: &[&str],
+        awaiting_human_states: &[&str],
+        max_polls: usize,
+    ) -> Result<(serde_json::Value, usize, bool), ClientError> {
+        let (base, aud) = self.resolve_host(target);
+        let mut polls = 0usize;
+        while polls < max_polls {
+            polls += 1;
+            let (doc, headers): (serde_json::Value, HeaderMap) = self
+                .execute_json(
+                    base,
+                    aud,
+                    Method::GET,
+                    path,
+                    &[],
+                    None,
+                    &RequestOptions::default(),
+                )
+                .await?;
+            let status_lc = doc
+                .get("status")
+                .or_else(|| doc.get("observedState"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if awaiting_human_states
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(&status_lc))
+            {
+                return Ok((doc, polls, true));
+            }
+            if terminal_states
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(&status_lc))
+            {
+                return Ok((doc, polls, false));
+            }
+            let poll_sec = headers
+                .get("x-poll-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .unwrap_or(1.0)
+                .max(0.0);
+            self.sleep_duration(Duration::from_secs_f64(poll_sec)).await;
+        }
+        Err(ClientError::Timeout(format!(
+            "Resource {path} did not reach terminal state after {max_polls} polls"
+        )))
     }
 
     // ---- Deployments (Control Plane: bff.fwdi.ai) ----
@@ -909,4 +1078,27 @@ impl ForwardClient {
             .await?;
         Ok(ChatCompletionStream::new(response))
     }
+}
+
+/// Fail-closed host allowlist ensuring credentials are only ever transmitted to Forward Intelligence
+/// endpoints (`fwdi.ai`, `*.fwdi.ai`, `forwardintelligence.ai`, `*.forwardintelligence.ai`) or explicit
+/// loopback addresses (`localhost`, `127.0.0.1`, `[::1]`) for local testing.
+pub fn is_allowed_forward_host(raw_url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    let scheme = parsed.scheme();
+    let Some(host) = parsed.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    if matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]" | "::1") {
+        return scheme == "http" || scheme == "https";
+    }
+    if scheme != "https" {
+        return false;
+    }
+    host == "fwdi.ai"
+        || host.ends_with(".fwdi.ai")
+        || host == "forwardintelligence.ai"
+        || host.ends_with(".forwardintelligence.ai")
 }

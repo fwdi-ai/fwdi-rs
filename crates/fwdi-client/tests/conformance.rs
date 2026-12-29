@@ -1,8 +1,11 @@
+use base64::Engine;
 use fwdi_client::{
-    AuthMode, ClientError, ForwardClient, ForwardClientConfig, RequestOptions, redact_secrets,
+    AuthMode, CONTRACT_OPERATIONS, CONTRACT_VERSION, ClientError, ForwardClient,
+    ForwardClientConfig, HostTarget, RequestOptions, is_allowed_forward_host, redact_secrets,
 };
 use reqwest::Method;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -22,7 +25,21 @@ struct ConformanceVector {
     responses: Vec<VectorResponse>,
     #[serde(default)]
     inputs: Vec<String>,
+    #[serde(default, rename = "sseChunks")]
+    sse_chunks: Vec<String>,
+    #[serde(default, rename = "binaryPayloadBase64")]
+    binary_payload_base64: Option<String>,
+    #[serde(default, rename = "contentType")]
+    content_type: Option<String>,
     expected: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct VectorLifecycle {
+    #[serde(default, rename = "terminalStates")]
+    terminal_states: Vec<String>,
+    #[serde(default, rename = "awaitingHumanStates")]
+    awaiting_human_states: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +53,8 @@ struct VectorRequest {
     headers: BTreeMap<String, String>,
     #[serde(default)]
     query: BTreeMap<String, u32>,
+    #[serde(default)]
+    lifecycle: Option<VectorLifecycle>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -100,11 +119,32 @@ async fn spawn_mock_server(
     (format!("http://{addr}"), captured)
 }
 
+async fn spawn_raw_server(content_type: String, payload: Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = vec![0u8; 65536];
+            let _ = socket.read(&mut buf).await;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            );
+            let _ = socket.write_all(header.as_bytes()).await;
+            let _ = socket.write_all(&payload).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+    format!("http://{addr}")
+}
+
 #[tokio::test]
 async fn shared_phase_b_conformance_suite_passes_all_vectors() {
     let raw = include_str!("../fixtures/conformance_v1_suite.json");
     let suite: ConformanceSuite = serde_json::from_str(raw).unwrap();
-    assert!(suite.vectors.len() >= 12);
+    assert!(suite.vectors.len() >= 20);
+    assert!(!CONTRACT_VERSION.is_empty());
+    assert!(CONTRACT_OPERATIONS.len() >= 500);
 
     for vec in suite.vectors {
         if vec.category == "security" {
@@ -124,6 +164,60 @@ async fn shared_phase_b_conformance_suite_passes_all_vectors() {
                     );
                 }
             }
+            continue;
+        }
+
+        if vec.category == "streaming" {
+            let payload = vec.sse_chunks.join("").into_bytes();
+            let base_url = spawn_raw_server("text/event-stream".to_string(), payload).await;
+            let client = ForwardClient::new(ForwardClientConfig {
+                api_base_url: base_url.clone(),
+                grid_base_url: base_url.clone(),
+                auth_url: base_url,
+                ..Default::default()
+            })
+            .unwrap();
+            let req_body = vec.request.and_then(|r| r.body).unwrap_or_else(
+                || serde_json::json!({"model": "open/qwen3.8-flash", "stream": true}),
+            );
+            let stream = client.chat_completions_stream(&req_body).await.unwrap();
+            let chunks = stream.collect_chunks().await.unwrap();
+            let text: String = chunks.iter().filter_map(|c| c.content_delta()).collect();
+            assert_eq!(
+                chunks.len(),
+                vec.expected["chunkCount"].as_u64().unwrap() as usize
+            );
+            assert_eq!(text, vec.expected["concatenatedText"].as_str().unwrap());
+            continue;
+        }
+
+        if vec.category == "download" {
+            let raw_bytes = base64::engine::general_purpose::STANDARD
+                .decode(vec.binary_payload_base64.as_deref().unwrap_or_default())
+                .unwrap();
+            let ct = vec
+                .content_type
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            let base_url = spawn_raw_server(ct, raw_bytes).await;
+            let client = ForwardClient::new(ForwardClientConfig {
+                api_base_url: base_url.clone(),
+                grid_base_url: base_url.clone(),
+                auth_url: base_url,
+                ..Default::default()
+            })
+            .unwrap();
+            let path = vec.request.unwrap().path;
+            let stream = client
+                .download_stream(HostTarget::Api, &path, &[], &RequestOptions::default())
+                .await
+                .unwrap();
+            let collected = stream.collect_bytes().await.unwrap();
+            assert_eq!(
+                collected.len(),
+                vec.expected["byteLength"].as_u64().unwrap() as usize
+            );
+            let digest = format!("{:x}", Sha256::digest(&collected));
+            assert_eq!(digest, vec.expected["sha256"].as_str().unwrap());
             continue;
         }
 
@@ -166,13 +260,49 @@ async fn shared_phase_b_conformance_suite_passes_all_vectors() {
         }
 
         if vec.category == "lifecycle" {
-            let dep_id = req_spec.path.trim_start_matches("/v1/deployments/");
-            let (dep, polls) = client
-                .wait_for_deployment(dep_id, &["running", "failed", "deleted"], 10)
+            let default_term = vec![
+                "running".to_string(),
+                "succeeded".to_string(),
+                "completed".to_string(),
+                "failed".to_string(),
+                "cancelled".to_string(),
+                "deleted".to_string(),
+            ];
+            let default_human = vec![
+                "awaiting_approval".to_string(),
+                "interrupted".to_string(),
+                "waiting_for_approval".to_string(),
+            ];
+            let lc = req_spec.lifecycle.as_ref();
+            let term_owned = lc
+                .filter(|l| !l.terminal_states.is_empty())
+                .map(|l| l.terminal_states.clone())
+                .unwrap_or(default_term);
+            let human_owned = lc
+                .filter(|l| !l.awaiting_human_states.is_empty())
+                .map(|l| l.awaiting_human_states.clone())
+                .unwrap_or(default_human);
+            let term_refs: Vec<&str> = term_owned.iter().map(String::as_str).collect();
+            let human_refs: Vec<&str> = human_owned.iter().map(String::as_str).collect();
+
+            let (doc, polls, awaiting_human) = client
+                .wait_for_lifecycle(
+                    HostTarget::Grid,
+                    &req_spec.path,
+                    &term_refs,
+                    &human_refs,
+                    10,
+                )
                 .await
                 .unwrap();
-            assert_eq!(dep.status, vec.expected["terminalStatus"].as_str().unwrap());
+            assert_eq!(
+                doc["status"].as_str().unwrap(),
+                vec.expected["terminalStatus"].as_str().unwrap()
+            );
             assert_eq!(polls, vec.expected["polls"].as_u64().unwrap() as usize);
+            if let Some(exp_ah) = vec.expected.get("awaitingHuman").and_then(|v| v.as_bool()) {
+                assert_eq!(awaiting_human, exp_ah, "vector {}", vec.id);
+            }
             continue;
         }
 
@@ -226,6 +356,20 @@ async fn shared_phase_b_conformance_suite_passes_all_vectors() {
                 assert!(!keys[0].is_empty());
                 assert!(keys.iter().all(|k| k == &keys[0]), "{}", vec.id);
             }
+            if vec
+                .expected
+                .get("requiresContentLengthZero")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                let reqs = captured.lock().unwrap();
+                assert_eq!(
+                    reqs[0].headers.get("content-length").map(String::as_str),
+                    Some("0"),
+                    "{}",
+                    vec.id
+                );
+            }
             if let Some(min_ra) = vec
                 .expected
                 .get("honoredRetryAfterMinSeconds")
@@ -251,127 +395,96 @@ async fn shared_phase_b_conformance_suite_passes_all_vectors() {
                 &opts,
             )
             .await
-            .expect_err(&format!("vector {} expected error", vec.id));
-
-        match err {
-            ClientError::Api(api) => {
-                assert_eq!(
-                    api.code,
-                    vec.expected["errorCode"].as_str().unwrap(),
-                    "{}",
-                    vec.id
-                );
-                assert_eq!(
-                    api.cli_exit_code().as_i32(),
-                    vec.expected["cliExitCode"].as_i64().unwrap() as i32,
-                    "{}",
-                    vec.id
-                );
-                assert_eq!(
-                    api.retryable,
-                    vec.expected["retryable"].as_bool().unwrap(),
-                    "{}",
-                    vec.id
-                );
-                assert_eq!(
-                    captured.lock().unwrap().len(),
-                    vec.expected["attempts"].as_u64().unwrap() as usize,
-                    "{}",
-                    vec.id
-                );
-                if let Some(ms) = vec.expected.get("missingScope").and_then(|v| v.as_str()) {
-                    assert_eq!(api.missing_scope.as_deref(), Some(ms), "{}", vec.id);
-                }
-                if let Some(rid) = vec.expected.get("requestId").and_then(|v| v.as_str()) {
-                    assert_eq!(api.request_id.as_deref(), Some(rid), "{}", vec.id);
-                }
-            }
-            other => panic!("vector {} got non-API error: {other:?}", vec.id),
+            .unwrap_err();
+        let ClientError::Api(api_err) = err else {
+            panic!("vector {} expected Api error, got {err:?}", vec.id);
+        };
+        assert_eq!(
+            api_err.code,
+            vec.expected["errorCode"].as_str().unwrap(),
+            "{}",
+            vec.id
+        );
+        assert_eq!(
+            api_err.cli_exit_code() as u8,
+            vec.expected["cliExitCode"].as_u64().unwrap() as u8,
+            "{}",
+            vec.id
+        );
+        assert_eq!(
+            api_err.retryable,
+            vec.expected["retryable"].as_bool().unwrap(),
+            "{}",
+            vec.id
+        );
+        assert_eq!(
+            captured.lock().unwrap().len(),
+            vec.expected["attempts"].as_u64().unwrap() as usize,
+            "{}",
+            vec.id
+        );
+        if let Some(ms) = vec.expected.get("missingScope").and_then(|v| v.as_str()) {
+            assert_eq!(api_err.missing_scope.as_deref(), Some(ms), "{}", vec.id);
+        }
+        if let Some(rid) = vec.expected.get("requestId").and_then(|v| v.as_str()) {
+            assert_eq!(api_err.request_id.as_deref(), Some(rid), "{}", vec.id);
         }
     }
 }
 
 #[tokio::test]
-async fn service_account_mints_distinct_tokens_per_audience() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let seen_tokens = Arc::new(Mutex::new(Vec::<String>::new()));
-    let seen_bg = seen_tokens.clone();
+async fn dual_credential_routing_uses_api_key_for_inference_and_human_token_for_control_plane() {
+    let (api_url, api_captured) = spawn_mock_server(vec![VectorResponse {
+        status: 200,
+        headers: BTreeMap::new(),
+        body: serde_json::json!({"data": []}),
+    }])
+    .await;
+    let (grid_url, grid_captured) = spawn_mock_server(vec![VectorResponse {
+        status: 200,
+        headers: BTreeMap::new(),
+        body: serde_json::json!({"keys": []}),
+    }])
+    .await;
 
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let mut buf = vec![0u8; 65536];
-            let n = socket.read(&mut buf).await.unwrap_or(0);
-            if n == 0 {
-                continue;
-            }
-            let raw = String::from_utf8_lossy(&buf[..n]).to_string();
-            let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
-            let first_line = head.lines().next().unwrap_or("");
-            let resp_body = if first_line.contains("/v1/oauth/token") {
-                let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
-                let res = parsed["resource"].as_str().unwrap().to_string();
-                serde_json::json!({
-                    "access_token": format!("jwt_for_{res}"),
-                    "token_type": "Bearer",
-                    "expires_in": 900
-                })
-            } else {
-                for line in head.lines().skip(1) {
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.trim().eq_ignore_ascii_case("authorization")
-                    {
-                        seen_bg.lock().unwrap().push(v.trim().to_string());
-                    }
-                }
-                serde_json::json!({"deployments": [], "data": []})
-            };
-            let json = serde_json::to_string(&resp_body).unwrap();
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                json.len(),
-                json
-            );
-            let _ = socket.write_all(resp.as_bytes()).await;
-            let _ = socket.shutdown().await;
-        }
-    });
-
-    let url = format!("http://{addr}");
     let client = ForwardClient::new(ForwardClientConfig {
-        api_base_url: url.clone(),
-        grid_base_url: url.clone(),
-        auth_url: url,
-        api_audience: Some("https://api.fwdi.ai".to_string()),
-        grid_audience: Some("https://bff.fwdi.ai".to_string()),
-        auth: AuthMode::ClientCredentials {
-            client_id: "svc_01rust".to_string(),
-            client_secret: "fwsa_rust_secret_0123456789".to_string(),
-            auth_url: format!("http://{addr}"),
-            scopes: vec!["deployments:read".to_string(), "models:read".to_string()],
-        },
+        api_base_url: api_url,
+        grid_base_url: grid_url.clone(),
+        auth_url: grid_url,
+        auth: AuthMode::ApiKey("fwk_inference_only".to_string()),
+        control_plane_auth: Some(AuthMode::ApiKey("human_session_jwt".to_string())),
         ..Default::default()
     })
     .unwrap();
 
-    client
-        .list_deployments(None, &BTreeMap::new(), None, None)
-        .await
-        .unwrap();
-    client.list_models().await.unwrap();
+    let _ = client.list_models().await.unwrap();
+    let _ = client.op_list_api_keys(&[], None).await.unwrap();
 
-    let auths = seen_tokens.lock().unwrap();
-    assert_eq!(auths[0], "Bearer jwt_for_https://bff.fwdi.ai");
-    assert_eq!(auths[1], "Bearer jwt_for_https://api.fwdi.ai");
+    assert_eq!(
+        api_captured.lock().unwrap()[0]
+            .headers
+            .get("authorization")
+            .map(String::as_str),
+        Some("Bearer fwk_inference_only")
+    );
+    assert_eq!(
+        grid_captured.lock().unwrap()[0]
+            .headers
+            .get("authorization")
+            .map(String::as_str),
+        Some("Bearer human_session_jwt")
+    );
 }
 
 #[test]
-fn deployment_page_requires_an_explicit_list() {
-    use fwdi_client::DeploymentListResponse;
-
-    for invalid in [r#"{}"#, r#"{"items":[]}"#, r#"{"deployments":null}"#] {
-        assert!(serde_json::from_str::<DeploymentListResponse>(invalid).is_err());
-    }
-    let empty: DeploymentListResponse = serde_json::from_str(r#"{"deployments":[]}"#).unwrap();
-    assert!(empty.deployments.is_empty());
+fn forward_host_allowlist_blocks_third_party_and_lookalike_hosts() {
+    assert!(is_allowed_forward_host("https://api.fwdi.ai"));
+    assert!(is_allowed_forward_host("https://bff.test.fwdi.ai"));
+    assert!(is_allowed_forward_host("https://auth.fwdi.ai"));
+    assert!(is_allowed_forward_host("http://127.0.0.1:8080"));
+    assert!(is_allowed_forward_host("http://localhost:3000"));
+    assert!(!is_allowed_forward_host("http://api.fwdi.ai"));
+    assert!(!is_allowed_forward_host("https://evil-fwdi.ai"));
+    assert!(!is_allowed_forward_host("https://fwdi.ai.evil.com"));
+    assert!(!is_allowed_forward_host("https://example.com"));
 }

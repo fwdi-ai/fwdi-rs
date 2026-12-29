@@ -401,17 +401,89 @@ fn normalize_benchmark_upload_payload(
     serde_json::Value::Object(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn handle_api_command(
     client: &ForwardClient,
+    list: bool,
+    area: Option<&str>,
+    describe: Option<&str>,
     host: &str,
     method: &str,
-    path: &str,
+    param_pairs: &[String],
     query_pairs: &[String],
     data: Option<&str>,
+    yes: bool,
+    target: Option<&str>,
+    path_arg: Option<&str>,
     idem_key: Option<&str>,
 ) -> Result<serde_json::Value, ClientError> {
-    let http_method = Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
-        .map_err(|_| ClientError::Config(format!("Invalid HTTP method '{method}'")))?;
+    if list {
+        let ops: Vec<serde_json::Value> = fwdi_client::CONTRACT_OPERATIONS
+            .iter()
+            .filter(|op| area.is_none_or(|a| op.area.eq_ignore_ascii_case(a)))
+            .map(|op| {
+                serde_json::json!({
+                    "operationId": op.operation_id,
+                    "method": op.method,
+                    "path": op.path,
+                    "host": op.host,
+                    "area": op.area,
+                    "audience": op.audience,
+                    "humanOnly": op.human_only,
+                    "scopes": op.scopes,
+                    "summary": op.summary,
+                })
+            })
+            .collect();
+        return Ok(serde_json::json!({
+            "contractVersion": fwdi_client::CONTRACT_VERSION,
+            "count": ops.len(),
+            "operations": ops,
+        }));
+    }
+
+    if let Some(op_name) = describe {
+        let Some(op) = fwdi_client::find_contract_operation(op_name) else {
+            return Err(ClientError::Config(format!(
+                "Unknown contract operation '{op_name}'. Run `fwdi api --list` to browse available operations."
+            )));
+        };
+        return Ok(serde_json::json!({
+            "operationId": op.operation_id,
+            "snakeId": op.snake_id,
+            "method": op.method,
+            "path": op.path,
+            "host": op.host,
+            "area": op.area,
+            "audience": op.audience,
+            "stability": op.stability,
+            "scopes": op.scopes,
+            "humanOnly": op.human_only,
+            "idempotent": op.idempotent,
+            "paginated": op.paginated,
+            "streaming": op.streaming,
+            "download": op.download,
+            "hasBody": op.has_body,
+            "bodyRequired": op.body_required,
+            "pathParams": op.path_params,
+            "requiredQueryParams": op.required_query_params,
+            "summary": op.summary,
+        }));
+    }
+
+    // Fail-closed host allowlist check BEFORE transmitting credentials.
+    for candidate in [
+        client.api_base_url(),
+        client.grid_base_url(),
+        client.auth_url(),
+    ] {
+        if !fwdi_client::is_allowed_forward_host(candidate) {
+            return Err(ClientError::Config(format!(
+                "Refusing to send credentials to untrusted non-Forward host '{candidate}'."
+            )));
+        }
+    }
+
     let mut query = Vec::with_capacity(query_pairs.len());
     for raw in query_pairs {
         let Some((k, v)) = raw.split_once('=') else {
@@ -421,8 +493,105 @@ pub async fn handle_api_command(
         };
         query.push((k.to_string(), v.to_string()));
     }
-    let body = data.map(load_json_arg).transpose()?;
+    let mut param_map = std::collections::BTreeMap::<String, String>::new();
+    for raw in param_pairs {
+        let Some((k, v)) = raw.split_once('=') else {
+            return Err(ClientError::Config(format!(
+                "Invalid --param '{raw}'; expected key=value"
+            )));
+        };
+        param_map.insert(k.to_string(), v.to_string());
+    }
+    let body = data
+        .map(|raw| load_json_arg(raw.strip_prefix('@').unwrap_or(raw)))
+        .transpose()?;
+
+    let Some(first) = target.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(ClientError::Config(
+            "Provide an operationId (e.g. `fwdi api listClusterAddons`), `METHOD /v1/...`, `--list`, or `--describe <op>`."
+                .to_string(),
+        ));
+    };
+
+    // Form 1: `fwdi api GET /v1/...`
+    if let Some(second_path) = path_arg.map(str::trim).filter(|s| !s.is_empty()) {
+        let http_method = Method::from_bytes(first.to_ascii_uppercase().as_bytes())
+            .map_err(|_| ClientError::Config(format!("Invalid HTTP method '{first}'")))?;
+        if http_method == Method::DELETE && !yes {
+            return Err(ClientError::Config(format!(
+                "Refusing destructive {http_method} {second_path} without `--yes` confirmation."
+            )));
+        }
+        return client
+            .raw_api_request(
+                host,
+                http_method,
+                second_path,
+                &query,
+                body.as_ref(),
+                idem_key,
+            )
+            .await;
+    }
+
+    // Form 2: `fwdi api /v1/... [-X METHOD]`
+    if first.starts_with('/') {
+        let http_method = Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
+            .map_err(|_| ClientError::Config(format!("Invalid HTTP method '{method}'")))?;
+        return client
+            .raw_api_request(host, http_method, first, &query, body.as_ref(), idem_key)
+            .await;
+    }
+
+    // Form 3: `fwdi api <operationId> [--param k=v ...] [--data @file.json]`
+    let Some(op) = fwdi_client::find_contract_operation(first) else {
+        return Err(ClientError::Config(format!(
+            "Unknown contract operation '{first}'. Run `fwdi api --list` to browse available operations."
+        )));
+    };
+    let mut resolved_path = op.path.to_string();
+    for &pp in op.path_params {
+        let val = param_map
+            .get(pp)
+            .or_else(|| param_map.get(&pp.replace('_', "-")))
+            .ok_or_else(|| {
+                ClientError::Config(format!(
+                    "Missing required path parameter '{pp}' for operation '{}' (pass `--param {pp}=<value>`).",
+                    op.operation_id
+                ))
+            })?;
+        resolved_path = resolved_path.replacen(&format!("{{{pp}}}"), val.trim(), 1);
+    }
+    for &rq in op.required_query_params {
+        if !query.iter().any(|(k, _)| k == rq) {
+            return Err(ClientError::Config(format!(
+                "Missing required query parameter '{rq}' for operation '{}' (pass `--query {rq}=<value>`).",
+                op.operation_id
+            )));
+        }
+    }
+    if (op.method == "DELETE" || op.human_only) && !yes && op.method != "GET" {
+        return Err(ClientError::Config(format!(
+            "Operation '{}' ({} {}) requires explicit `--yes` confirmation.",
+            op.operation_id, op.method, op.path
+        )));
+    }
+    let http_method = Method::from_bytes(op.method.as_bytes())
+        .map_err(|_| ClientError::Config(format!("Invalid contract method '{}'", op.method)))?;
+    let opts = fwdi_client::RequestOptions {
+        idempotency_key: idem_key.map(str::to_string),
+        idempotent: op.idempotent,
+        ..Default::default()
+    };
     client
-        .raw_api_request(host, http_method, path, &query, body.as_ref(), idem_key)
+        .execute_generated_json(
+            op.host_target,
+            http_method,
+            &resolved_path,
+            &query,
+            body.as_ref(),
+            op.idempotent,
+            Some(&opts),
+        )
         .await
 }

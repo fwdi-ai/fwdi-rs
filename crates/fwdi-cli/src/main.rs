@@ -1,14 +1,15 @@
 mod bench_cmd;
 mod browser_auth;
 mod clusters_cmd;
+mod command_map;
 mod commands;
 mod config;
 mod output;
 mod platform_cmds;
 mod schema;
 
-use browser_auth::run_browser_pkce_login;
-use clap::Parser;
+use browser_auth::{run_browser_pkce_login, run_device_code_login};
+use clap::{CommandFactory, FromArgMatches};
 use commands::{
     AgentAction, AgentRunsAction, AppsAction, AuditAction, AuthAction, BatchAction, Cli,
     ClusterMaintenanceWindowsAction, ClusterRequestsAction, ClustersAction, Commands,
@@ -86,93 +87,161 @@ fn find_python_only_handoff(raw_args: &[String]) -> Option<String> {
     None
 }
 
-fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, ClientError> {
-    let pname = cli
-        .profile
-        .clone()
-        .or_else(|| env_first(&["FORWARD_PROFILE"]))
+fn resolve_client_inputs(
+    profile: Option<&str>,
+    base_url: Option<&str>,
+    grid_url: Option<&str>,
+    auth_url: Option<&str>,
+    org_id: Option<&str>,
+    overrides: &command_map::AugmentedOverrides,
+    stored: &StoredConfig,
+) -> (ForwardClientConfig, Option<String>) {
+    let pname = profile
+        .map(str::to_string)
+        .or_else(|| env_first(&["FWDI_PROFILE", "FORWARD_PROFILE"]))
         .unwrap_or_else(|| stored.active_profile.clone());
     let entry = stored.profiles.get(&pname).cloned().unwrap_or_default();
 
-    let api_base_url = cli
-        .base_url
-        .clone()
-        .or_else(|| env_first(&["FORWARD_BASE_URL"]))
+    let api_base_url = base_url
+        .map(str::to_string)
+        .or_else(|| overrides.url.clone())
+        .or_else(|| env_first(&["FWDI_BASE_URL", "FORWARD_BASE_URL", "FORWARD_API_BASE"]))
         .or(entry.base_url)
         .unwrap_or_else(|| DEFAULT_API_BASE_URL.to_string());
-    let grid_base_url = cli
-        .grid_url
-        .clone()
-        .or_else(|| env_first(&["FORWARD_GRID_URL"]))
+    let grid_base_url = grid_url
+        .map(str::to_string)
+        .or_else(|| overrides.grid_url.clone())
+        .or_else(|| env_first(&["FWDI_GRID_URL", "FORWARD_GRID_URL"]))
         .or(entry.grid_url)
-        .unwrap_or_else(|| DEFAULT_GRID_BASE_URL.to_string());
-    let auth_url = cli
-        .auth_url
-        .clone()
-        .or_else(|| env_first(&["FORWARD_AUTH_URL"]))
+        .unwrap_or_else(|| {
+            if api_base_url.contains("test.") {
+                "https://bff.test.fwdi.ai".to_string()
+            } else {
+                DEFAULT_GRID_BASE_URL.to_string()
+            }
+        });
+    let auth_url = auth_url
+        .map(str::to_string)
+        .or_else(|| overrides.auth_url.clone())
+        .or_else(|| env_first(&["FWDI_AUTH_URL", "FORWARD_AUTH_URL"]))
         .or(entry.auth_url)
-        .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
-    let org_id = cli
-        .org_id
-        .clone()
-        .or_else(|| env_first(&["FORWARD_ORG_ID"]))
+        .unwrap_or_else(|| {
+            if api_base_url.contains("test.") {
+                "https://auth.test.fwdi.ai".to_string()
+            } else {
+                DEFAULT_AUTH_URL.to_string()
+            }
+        });
+    let org_id = org_id
+        .map(str::to_string)
+        .or_else(|| overrides.org_id.clone())
+        .or_else(|| env_first(&["FWDI_ORG_ID", "FORWARD_ORG_ID"]))
         .or(entry.org_id);
 
     let env_cid = env_first(&["FWDI_CLIENT_ID", "FORWARD_CLIENT_ID"]);
     let env_csec = env_first(&["FWDI_CLIENT_SECRET", "FORWARD_CLIENT_SECRET"]);
-    let env_key = env_first(&[
-        "FWDI_API_KEY",
-        "FORWARD_API_KEY",
-        "FORLEX_API_KEY",
-        "FWDI_GRID_TOKEN",
-        "FORWARD_GRID_TOKEN",
-    ]);
+    let env_api_key = env_first(&["FWDI_API_KEY", "FORWARD_API_KEY", "FORLEX_API_KEY"]);
+    let env_grid_token = overrides
+        .grid_token
+        .clone()
+        .or_else(|| env_first(&["FWDI_GRID_TOKEN", "FORWARD_GRID_TOKEN"]));
 
     let client_id = env_cid.or(entry.client_id);
     let client_secret = env_csec.or(entry.client_secret);
-    let auth = match (client_id, client_secret, entry.oidc_provider.as_deref()) {
-        (Some(cid), Some(csec), _) => AuthMode::ClientCredentials {
-            client_id: cid,
-            client_secret: csec,
-            auth_url: auth_url.clone(),
-            scopes: vec![],
-        },
-        (Some(cid), None, Some("github_actions")) => AuthMode::FederatedOidc {
-            client_id: cid,
-            provider: OidcProvider::GitHubActions,
-            auth_url: auth_url.clone(),
-            scopes: vec![],
-        },
-        (Some(cid), None, Some("kubernetes")) => AuthMode::FederatedOidc {
-            client_id: cid,
-            provider: OidcProvider::Kubernetes {
-                token_path: PathBuf::from(DEFAULT_K8S_SA_TOKEN_PATH),
-            },
-            auth_url: auth_url.clone(),
-            scopes: vec![],
-        },
-        _ => match env_key.or(entry.api_key).or(entry.grid_token) {
-            Some(k) => AuthMode::ApiKey(k),
-            None => match entry.access_token {
-                Some(access_token) => AuthMode::OAuthTokens {
-                    access_token,
-                    refresh_token: entry.refresh_token,
-                    client_id: entry.oauth_client_id,
-                    auth_url: auth_url.clone(),
-                },
-                None => AuthMode::None,
-            },
-        },
-    };
 
-    ForwardClient::new(ForwardClientConfig {
-        api_base_url,
-        grid_base_url,
-        auth_url,
-        org_id,
-        auth,
-        ..Default::default()
-    })
+    let api_key = env_api_key.or(entry.api_key);
+    let grid_token = env_grid_token.or(entry.grid_token);
+    let oauth_mode = entry
+        .access_token
+        .clone()
+        .map(|access_token| AuthMode::OAuthTokens {
+            access_token,
+            refresh_token: entry.refresh_token.clone(),
+            client_id: entry.oauth_client_id.clone(),
+            auth_url: auth_url.clone(),
+        });
+
+    let (auth, control_plane_auth, resolved_bearer) =
+        match (client_id, client_secret, entry.oidc_provider.as_deref()) {
+            (Some(cid), Some(csec), _) => (
+                AuthMode::ClientCredentials {
+                    client_id: cid,
+                    client_secret: csec,
+                    auth_url: auth_url.clone(),
+                    scopes: vec![],
+                },
+                None,
+                None,
+            ),
+            (Some(cid), None, Some("github_actions")) => (
+                AuthMode::FederatedOidc {
+                    client_id: cid,
+                    provider: OidcProvider::GitHubActions,
+                    auth_url: auth_url.clone(),
+                    scopes: vec![],
+                },
+                None,
+                None,
+            ),
+            (Some(cid), None, Some("kubernetes")) => (
+                AuthMode::FederatedOidc {
+                    client_id: cid,
+                    provider: OidcProvider::Kubernetes {
+                        token_path: PathBuf::from(DEFAULT_K8S_SA_TOKEN_PATH),
+                    },
+                    auth_url: auth_url.clone(),
+                    scopes: vec![],
+                },
+                None,
+                None,
+            ),
+            _ => {
+                // Dual-credential routing: when BOTH an inference API key AND a human/grid token
+                // are configured, inference (`api.fwdi.ai`) uses the API key while the control
+                // plane (`bff.fwdi.ai` / `auth.fwdi.ai`) uses the human/grid token.
+                let cp_cred = grid_token
+                    .clone()
+                    .map(AuthMode::ApiKey)
+                    .or_else(|| oauth_mode.clone());
+                let primary_bearer = grid_token
+                    .clone()
+                    .or(entry.access_token)
+                    .or_else(|| api_key.clone());
+                match (api_key, cp_cred) {
+                    (Some(k), Some(cp)) => (AuthMode::ApiKey(k), Some(cp), primary_bearer),
+                    (Some(k), None) => (AuthMode::ApiKey(k), None, primary_bearer),
+                    (None, Some(cp)) => (cp, None, primary_bearer),
+                    (None, None) => (AuthMode::None, None, None),
+                }
+            }
+        };
+
+    (
+        ForwardClientConfig {
+            api_base_url,
+            grid_base_url,
+            auth_url,
+            org_id,
+            act_for_org: overrides.act_for_org.clone(),
+            auth,
+            control_plane_auth,
+            ..Default::default()
+        },
+        resolved_bearer,
+    )
+}
+
+fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, ClientError> {
+    let (cfg, _) = resolve_client_inputs(
+        cli.profile.as_deref(),
+        cli.base_url.as_deref(),
+        cli.grid_url.as_deref(),
+        cli.auth_url.as_deref(),
+        cli.org_id.as_deref(),
+        &command_map::AugmentedOverrides::default(),
+        stored,
+    );
+    ForwardClient::new(cfg)
 }
 
 fn persist_optional_secret(
@@ -251,6 +320,9 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             "name": "fwdi",
             "version": env!("CARGO_PKG_VERSION"),
             "runtime": "rust",
+            "contractVersion": fwdi_client::CONTRACT_VERSION,
+            "contractSha256": fwdi_client::CONTRACT_SHA256,
+            "operationCount": fwdi_client::CONTRACT_OPERATIONS.len(),
         }),
         Commands::ExportCliSchema => schema::export_cli_schema(),
         Commands::Doctor { offline } => {
@@ -384,6 +456,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             no_browser,
             timeout,
             scope,
+            device,
         }
         | Commands::Auth {
             action:
@@ -396,9 +469,55 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     no_browser,
                     timeout,
                     scope,
+                    device,
                 },
         } => {
-            if *browser {
+            if *device {
+                let existing = stored
+                    .profiles
+                    .get(&active_pname)
+                    .cloned()
+                    .unwrap_or_default();
+                let auth_url = cli
+                    .auth_url
+                    .clone()
+                    .or(existing.auth_url.clone())
+                    .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
+                let grid_url = cli
+                    .grid_url
+                    .clone()
+                    .or(existing.grid_url.clone())
+                    .unwrap_or_else(|| DEFAULT_GRID_BASE_URL.to_string());
+                let login =
+                    run_device_code_login(&auth_url, scope.as_deref(), Some(&grid_url), *timeout)
+                        .await?;
+                let entry = ProfileEntry {
+                    api_key: existing.api_key,
+                    grid_token: existing.grid_token,
+                    access_token: Some(login.token.access_token.clone()),
+                    refresh_token: login.token.refresh_token.clone(),
+                    oauth_client_id: Some(login.client_id.clone()),
+                    client_id: None,
+                    client_secret: None,
+                    oidc_provider: None,
+                    base_url: cli.base_url.clone().or(existing.base_url),
+                    grid_url: cli.grid_url.clone().or(existing.grid_url),
+                    auth_url: Some(auth_url),
+                    org_id: cli.org_id.clone().or(existing.org_id),
+                };
+                stored.active_profile = active_pname.clone();
+                stored.profiles.insert(active_pname.clone(), entry);
+                let saved = save_config(&stored)?;
+                serde_json::json!({
+                    "status": "authenticated",
+                    "authMethod": "oauth_device_code",
+                    "profile": active_pname,
+                    "configPath": saved.display().to_string(),
+                    "accessTokenMasked": mask_secret(&login.token.access_token),
+                    "hasRefreshToken": login.token.refresh_token.as_deref().is_some_and(|s| !s.is_empty()),
+                    "expiresIn": login.token.expires_in,
+                })
+            } else if *browser {
                 let existing = stored
                     .profiles
                     .get(&active_pname)
@@ -492,6 +611,21 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
         }
         Commands::Auth { action } => match action {
             AuthAction::Login { .. } => unreachable!(),
+            AuthAction::SwitchOrg { org_id } => {
+                let cleaned = org_id.trim().to_string();
+                if cleaned.is_empty() {
+                    return Err(ClientError::Config("org_id must not be empty".to_string()));
+                }
+                let entry = stored.profiles.entry(active_pname.clone()).or_default();
+                entry.org_id = Some(cleaned.clone());
+                let saved = save_config(&stored)?;
+                serde_json::json!({
+                    "status": "switched",
+                    "profile": active_pname,
+                    "orgId": cleaned,
+                    "configPath": saved.display().to_string(),
+                })
+            }
             AuthAction::Status => {
                 let entry = stored.profiles.get(&active_pname);
                 serde_json::json!({
@@ -1802,20 +1936,32 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             return Ok(CommandOutcome::Value(val, exit_override));
         }
         Commands::Api {
+            list,
+            area,
+            describe,
             host,
             method,
-            path,
+            params,
             query,
             data,
+            yes,
+            target,
+            path_arg,
         } => {
             let client = build_client(&cli, &stored)?;
             bench_cmd::handle_api_command(
                 &client,
+                *list,
+                area.as_deref(),
+                describe.as_deref(),
                 host,
                 method,
-                path,
+                params,
                 query,
                 data.as_deref(),
+                *yes,
+                target.as_deref(),
+                path_arg.as_deref(),
                 idem_key.as_deref(),
             )
             .await?
@@ -1927,11 +2073,40 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
     Ok(CommandOutcome::Value(value, None))
 }
 
+fn emit_error_and_exit(err: ClientError, out_fmt: output::OutputFormat) -> ExitCode {
+    let exit = err.cli_exit_code();
+    let err_payload = match &err {
+        ClientError::Api(api) => serde_json::json!({
+            "error": redact_secrets(&api.message),
+            "errorDetail": {
+                "code": api.code,
+                "message": redact_secrets(&api.message),
+                "httpStatus": api.status_code,
+                "exitCode": exit.as_i32(),
+                "requestId": api.request_id,
+                "missingScope": api.missing_scope,
+                "retryAfterSeconds": api.retry_after_seconds,
+            }
+        }),
+        other => serde_json::json!({
+            "error": redact_secrets(&other.to_string()),
+            "errorDetail": {
+                "code": "CLI_ERROR",
+                "message": redact_secrets(&other.to_string()),
+                "exitCode": exit.as_i32(),
+            }
+        }),
+    };
+    eprintln!("{}", format_value(&err_payload, out_fmt));
+    ExitCode::from(exit as u8)
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let raw_args: Vec<String> = std::env::args().collect();
-    let cli = match Cli::try_parse_from(&raw_args) {
-        Ok(parsed) => parsed,
+    let augmented = command_map::augment_cli(Cli::command());
+    let matches = match augmented.clone().try_get_matches_from(&raw_args) {
+        Ok(m) => m,
         Err(err) => {
             if err.kind() == clap::error::ErrorKind::InvalidSubcommand
                 && let Some(handoff) = find_python_only_handoff(&raw_args)
@@ -1941,6 +2116,68 @@ async fn main() -> ExitCode {
             }
             err.exit();
         }
+    };
+
+    if let Some(("completions", sub)) = matches.subcommand() {
+        let shell_str = sub
+            .get_one::<String>("shell")
+            .map(String::as_str)
+            .unwrap_or("bash");
+        let shell = match shell_str {
+            "zsh" => clap_complete::Shell::Zsh,
+            "fish" => clap_complete::Shell::Fish,
+            "powershell" => clap_complete::Shell::PowerShell,
+            _ => clap_complete::Shell::Bash,
+        };
+        let mut gen_cmd = augmented;
+        clap_complete::generate(shell, &mut gen_cmd, "fwdi", &mut std::io::stdout());
+        return ExitCode::from(CliExitCode::Ok as u8);
+    }
+
+    if let Some((spec, leaf_matches)) = command_map::find_mapped_dispatch(&matches) {
+        let out_fmt = matches
+            .get_one::<output::OutputFormat>("output")
+            .copied()
+            .unwrap_or(output::OutputFormat::Json);
+        let fields = matches.get_one::<String>("fields").cloned();
+        let stored = load_config();
+        let overrides = command_map::extract_augmented_overrides(&matches);
+        let (cfg, bearer) = resolve_client_inputs(
+            matches.get_one::<String>("profile").map(String::as_str),
+            matches.get_one::<String>("base_url").map(String::as_str),
+            matches.get_one::<String>("grid_url").map(String::as_str),
+            matches.get_one::<String>("auth_url").map(String::as_str),
+            matches.get_one::<String>("org_id").map(String::as_str),
+            &overrides,
+            &stored,
+        );
+        let client = match ForwardClient::new(cfg) {
+            Ok(c) => c,
+            Err(err) => return emit_error_and_exit(err, out_fmt),
+        };
+        let idem_key = matches.get_one::<String>("idempotency_key").cloned();
+        return match command_map::execute_mapped(
+            spec,
+            leaf_matches,
+            &client,
+            &raw_args,
+            idem_key,
+            bearer.as_deref(),
+        )
+        .await
+        {
+            Ok(value) => {
+                let projected = project_fields(&value, fields.as_deref());
+                println!("{}", format_value(&projected, out_fmt));
+                ExitCode::from(CliExitCode::Ok as u8)
+            }
+            Err(err) => emit_error_and_exit(err, out_fmt),
+        };
+    }
+
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(parsed) => parsed,
+        Err(err) => err.exit(),
     };
     let out_fmt = cli.output;
     let fields = cli.fields.clone();
@@ -1961,33 +2198,7 @@ async fn main() -> ExitCode {
             }
         }
         Ok(CommandOutcome::Streamed) => ExitCode::from(CliExitCode::Ok as u8),
-        Err(err) => {
-            let exit = err.cli_exit_code();
-            let err_payload = match &err {
-                ClientError::Api(api) => serde_json::json!({
-                    "error": redact_secrets(&api.message),
-                    "errorDetail": {
-                        "code": api.code,
-                        "message": redact_secrets(&api.message),
-                        "httpStatus": api.status_code,
-                        "exitCode": exit.as_i32(),
-                        "requestId": api.request_id,
-                        "missingScope": api.missing_scope,
-                        "retryAfterSeconds": api.retry_after_seconds,
-                    }
-                }),
-                other => serde_json::json!({
-                    "error": redact_secrets(&other.to_string()),
-                    "errorDetail": {
-                        "code": "CLI_ERROR",
-                        "message": redact_secrets(&other.to_string()),
-                        "exitCode": exit.as_i32(),
-                    }
-                }),
-            };
-            eprintln!("{}", format_value(&err_payload, out_fmt));
-            ExitCode::from(exit as u8)
-        }
+        Err(err) => emit_error_and_exit(err, out_fmt),
     }
 }
 
@@ -1995,6 +2206,7 @@ async fn main() -> ExitCode {
 mod tests {
     use super::*;
     use crate::output::OutputFormat;
+    use clap::Parser;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
