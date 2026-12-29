@@ -5,7 +5,7 @@ use fwdi_client::{
     ForwardClientConfig, SseEvent, SseParser, UpdateServiceAccountRequest,
     build_localhost_redirect_uri, build_oauth_authorize_url, compute_pkce_s256_challenge,
     exchange_oauth_authorization_code, generate_oauth_state, generate_pkce_s256,
-    register_oauth_client,
+    register_oauth_client, validate_cidr, validate_cidr_allowlist,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -1046,4 +1046,283 @@ async fn bodyless_post_requests_send_content_length_zero_and_single_flight_dedup
     client.cancel_training_job("job_1").await.unwrap();
     client.snapshot_sandbox("sbx_1", None).await.unwrap();
     assert!(calls.lock().unwrap().len() >= 10);
+}
+
+#[test]
+fn cidr_validation_normalizes_ipv4_ipv6_and_fails_closed_on_invalid_entries() {
+    assert_eq!(validate_cidr("203.0.113.7/32").unwrap(), "203.0.113.7/32");
+    assert_eq!(
+        validate_cidr("198.51.100.42/24").unwrap(),
+        "198.51.100.0/24"
+    );
+    assert_eq!(validate_cidr("2001:db8::1/128").unwrap(), "2001:db8::1/128");
+    assert_eq!(validate_cidr("2001:db8::1/32").unwrap(), "2001:db8::/32");
+
+    let deduped = validate_cidr_allowlist(
+        &[
+            "203.0.113.7/32".to_string(),
+            "203.0.113.7/32".to_string(),
+            "2001:db8::1/128".to_string(),
+        ],
+        "sshAllowedCidrs",
+        true,
+    )
+    .unwrap();
+    assert_eq!(deduped, vec!["203.0.113.7/32", "2001:db8::1/128"]);
+
+    assert!(validate_cidr_allowlist(&[], "sshAllowedCidrs", true).is_err());
+    for bad in [
+        "",
+        "   ",
+        "203.0.113.7",
+        "203.0.113.7/33",
+        "203.0.113.7/08",
+        "203.0.113.7/32/24",
+        "999.0.0.1/32",
+        "2001:db8::1/129",
+        "not-a-cidr/24",
+    ] {
+        assert!(validate_cidr(bad).is_err(), "expected {bad:?} to fail");
+    }
+
+    let too_many: Vec<String> = (0..65).map(|i| format!("192.0.2.{i}/32")).collect();
+    assert!(validate_cidr_allowlist(&too_many, "allowedCidrs", true).is_err());
+}
+
+#[tokio::test]
+async fn compute_pods_sandbox_parity_and_serverless_messages_enforce_wire_contract_and_fail_closed_cidrs()
+ {
+    let (base_url, calls) = spawn_router_server(Arc::new(|call| {
+        let path = call.target.split('?').next().unwrap_or(&call.target);
+        match (call.method.as_str(), path) {
+            ("POST", "/v1/oauth/token") => {
+                let body: serde_json::Value = serde_json::from_slice(&call.body).unwrap();
+                let res = body["resource"].as_str().unwrap_or("unknown");
+                let resp = json!({
+                    "access_token": format!("jwt_{res}"),
+                    "token_type": "Bearer",
+                    "expires_in": 900
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            _ => {
+                let req_json: Option<serde_json::Value> = if call.body.is_empty() {
+                    None
+                } else {
+                    serde_json::from_slice(&call.body).ok()
+                };
+                let resp = json!({
+                    "ok": true,
+                    "method": call.method,
+                    "target": call.target,
+                    "auth": call.headers.get("authorization"),
+                    "idempotencyKey": call.headers.get("idempotency-key"),
+                    "body": req_json,
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+        }
+    }))
+    .await;
+
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: base_url.clone(),
+        grid_base_url: base_url.clone(),
+        auth_url: base_url.clone(),
+        api_audience: Some("https://api.fwdi.ai".to_string()),
+        grid_audience: Some("https://bff.fwdi.ai".to_string()),
+        org_id: Some("org_test_1".to_string()),
+        auth: AuthMode::ClientCredentials {
+            client_id: "svc_test".to_string(),
+            client_secret: "fwsa_secret_0123456789".to_string(),
+            auth_url: base_url,
+            scopes: vec![],
+        },
+        ..Default::default()
+    })
+    .unwrap();
+
+    // 1. Serverless Messages API (`POST /v1/messages`) uses api.fwdi.ai audience.
+    let msg = client
+        .messages_create(&json!({
+            "model": "open/qwen3.8-flash",
+            "max_tokens": 128,
+            "messages": [{"role": "user", "content": "Hello"}]
+        }))
+        .await
+        .unwrap();
+    assert_eq!(msg["method"], "POST");
+    assert_eq!(msg["target"], "/v1/messages");
+    assert_eq!(msg["auth"], "Bearer jwt_https://api.fwdi.ai");
+    assert_eq!(msg["body"]["max_tokens"], 128);
+
+    // 2. Fail-closed client-side CIDR checks reject before any HTTP request is issued.
+    let count_before_fail_closed = calls.lock().unwrap().len();
+    assert!(
+        client
+            .create_compute_pod(
+                &json!({"name": "p1", "image": "alpine:3.20", "sshEnabled": true}),
+                None
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        client
+            .create_compute_pod(
+                &json!({
+                    "name": "p1",
+                    "image": "alpine:3.20",
+                    "sshEnabled": true,
+                    "sshAllowedCidrs": ["203.0.113.7"]
+                }),
+                None
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        client
+            .create_compute_pod(
+                &json!({
+                    "name": "p1",
+                    "image": "alpine:3.20",
+                    "ports": [{"containerPort": 5432, "protocol": "tcp"}]
+                }),
+                None
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        client
+            .create_pod_tunnel("pod_1", &json!({"targetPort": 5432, "protocol": "tcp"}))
+            .await
+            .is_err()
+    );
+    assert!(
+        client
+            .create_compute_pod_ssh_token("pod_1", Some(&json!({"allowedCidrs": ["bad"]})))
+            .await
+            .is_err()
+    );
+    assert!(
+        client
+            .create_sandbox_ssh_token("sbx_1", Some(&json!({"allowedCidrs": []})))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        count_before_fail_closed,
+        "fail-closed CIDR validation must reject locally before any HTTP call"
+    );
+
+    // 3. Valid Compute Pod lifecycle calls (grid audience + idempotency key on create).
+    let created = client
+        .create_compute_pod(
+            &json!({
+                "name": "gpu-dev",
+                "image": "pytorch/pytorch:2.4",
+                "sshEnabled": true,
+                "sshAllowedCidrs": ["203.0.113.7/32"],
+                "ports": [
+                    {"containerPort": 8000, "protocol": "http"},
+                    {"containerPort": 5432, "protocol": "tcp", "allowedCidrs": ["2001:db8::1/128"]}
+                ]
+            }),
+            Some("idem-pod-1"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created["target"], "/v1/compute/pods");
+    assert_eq!(created["auth"], "Bearer jwt_https://bff.fwdi.ai");
+    assert_eq!(created["idempotencyKey"], "idem-pod-1");
+
+    let listed = client
+        .list_compute_pods_with_query(&[
+            ("status".to_string(), "running".to_string()),
+            ("computeKind".to_string(), "gpu".to_string()),
+            ("limit".to_string(), "10".to_string()),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(
+        listed["target"],
+        "/v1/compute/pods?status=running&computeKind=gpu&limit=10"
+    );
+
+    let logs = client
+        .get_compute_pod_logs("pod_1", Some(150), Some(300), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        logs["target"],
+        "/v1/compute/pods/pod_1/logs?tailLines=150&sinceSeconds=300&timestamps=true"
+    );
+
+    let ssh_tok = client
+        .create_compute_pod_ssh_token(
+            "pod_1",
+            Some(&json!({"allowedCidrs": ["203.0.113.7/32"], "ttlSeconds": 300})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ssh_tok["target"], "/v1/compute/pods/pod_1/ssh-token");
+
+    let tcp_tun = client
+        .create_pod_tunnel(
+            "pod_1",
+            &json!({
+                "targetPort": 5432,
+                "protocol": "tcp",
+                "allowedCidrs": ["198.51.100.0/24"]
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tcp_tun["target"], "/v1/compute/pods/pod_1/tunnels");
+
+    // 4. Sandbox parity endpoints on grid audience.
+    let paused = client.pause_sandbox("sbx_1").await.unwrap();
+    assert_eq!(paused["target"], "/v1/sandboxes/sbx_1/pause");
+    let resumed = client.resume_sandbox("sbx_1").await.unwrap();
+    assert_eq!(resumed["target"], "/v1/sandboxes/sbx_1/resume");
+    let ckpt = client.checkpoint_sandbox("sbx_1").await.unwrap();
+    assert_eq!(ckpt["target"], "/v1/sandboxes/sbx_1/checkpoint");
+    let sbx_ssh = client
+        .create_sandbox_ssh_token(
+            "sbx_1",
+            Some(&json!({"allowedCidrs": ["203.0.113.7/32"], "ttlSeconds": 600})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sbx_ssh["target"], "/v1/sandboxes/sbx_1/ssh-token");
+    let upgraded = client
+        .upgrade_sandbox_openshell("sbx_1", "dedicated_openshell_c4a")
+        .await
+        .unwrap();
+    assert_eq!(upgraded["target"], "/v1/sandboxes/sbx_1/upgrade-openshell");
+    assert_eq!(upgraded["body"]["targetTier"], "dedicated_openshell_c4a");
+    let nets = client.list_sandbox_networks().await.unwrap();
+    assert_eq!(nets["target"], "/v1/sandboxes/networks");
+    let created_net = client
+        .create_sandbox_network(&json!({
+            "name": "agent-mesh",
+            "rules": [{"sourceTag": "web", "targetTag": "db", "port": 5432, "protocol": "tcp"}]
+        }))
+        .await
+        .unwrap();
+    assert_eq!(created_net["target"], "/v1/sandboxes/networks");
+    assert!(created_net["idempotencyKey"].is_string());
 }

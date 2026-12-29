@@ -1122,6 +1122,70 @@ pub enum SandboxAction {
     Delete {
         sandbox_id: String,
     },
+    /// Pause a running sandbox (`POST /v1/sandboxes/{id}/pause`)
+    Pause {
+        sandbox_id: String,
+    },
+    /// Resume a paused sandbox (`POST /v1/sandboxes/{id}/resume`)
+    Resume {
+        sandbox_id: String,
+    },
+    /// Checkpoint a sandbox's disk state (`POST /v1/sandboxes/{id}/checkpoint`)
+    Checkpoint {
+        sandbox_id: String,
+    },
+    /// Mint a short-lived SSH certificate and connection command (`POST /v1/sandboxes/{id}/ssh-token`)
+    #[command(name = "ssh", alias = "ssh-token")]
+    Ssh {
+        sandbox_id: String,
+        /// Optional inline JSON or file path request spec
+        #[arg(long)]
+        spec: Option<String>,
+        /// Allowed client IPv4/IPv6 CIDR for SSH access (repeatable, e.g. 203.0.113.7/32)
+        #[arg(long = "allow-cidr")]
+        allow_cidrs: Vec<String>,
+        /// Optional SSH public key string or `.pub` file path
+        #[arg(long = "ssh-key")]
+        ssh_key: Option<String>,
+        /// Short-lived SSH certificate TTL in seconds (60..=3600)
+        #[arg(long)]
+        ttl: Option<u32>,
+        /// Return ready-to-run SSH command metadata
+        #[arg(long, default_value_t = false)]
+        print_command: bool,
+    },
+    /// Upgrade a sandbox to Dedicated OpenShell (`POST /v1/sandboxes/{id}/upgrade-openshell`)
+    #[command(name = "upgrade-openshell")]
+    UpgradeOpenshell {
+        sandbox_id: String,
+        /// Target Dedicated OpenShell tier
+        #[arg(
+            long,
+            default_value = "dedicated_openshell_c4a",
+            value_parser = ["dedicated_openshell_c4", "dedicated_openshell_c4a", "dedicated_openshell_n4a"]
+        )]
+        tier: String,
+    },
+    /// Manage Private Sandbox Networks (`GET/POST /v1/sandboxes/networks`)
+    Network {
+        #[command(subcommand)]
+        action: SandboxNetworkAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SandboxNetworkAction {
+    /// List Private Sandbox Networks
+    List,
+    /// Create a Private Sandbox Network
+    Create {
+        /// Private Sandbox Network name
+        #[arg(long)]
+        name: String,
+        /// Optional tag firewall rule (`src:dst:port[:tcp|udp]`, `src->dst:port[/tcp|/udp]`, or inline JSON; repeatable)
+        #[arg(long = "rule")]
+        rules: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1289,6 +1353,11 @@ pub enum ComputeAction {
     },
     Terminate {
         allocation_id: String,
+    },
+    /// Manage GPU and CPU Forward Compute Pods (alias for `fwdi pods`)
+    Pods {
+        #[command(subcommand)]
+        action: PodsAction,
     },
 }
 

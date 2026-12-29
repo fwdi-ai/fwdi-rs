@@ -13,9 +13,9 @@ use commands::{
     AgentAction, AgentRunsAction, AppsAction, AuditAction, AuthAction, BatchAction, Cli,
     ClusterMaintenanceWindowsAction, ClusterRequestsAction, ClustersAction, Commands,
     ComputeAction, ContextAction, DeploymentAction, EvalAction, FilesAction, InferenceAction,
-    KeysAction, ModelsAction, SandboxAction, SchedulerAction, ServiceAccountCredentialsAction,
-    ServiceAccountFederationAction, ServiceAccountsAction, TemplatesAction, TrainAction,
-    UsageAction, VolumesAction,
+    KeysAction, ModelsAction, SandboxAction, SandboxNetworkAction, SchedulerAction,
+    ServiceAccountCredentialsAction, ServiceAccountFederationAction, ServiceAccountsAction,
+    TemplatesAction, TrainAction, UsageAction, VolumesAction,
 };
 use config::{
     ProfileEntry, StoredConfig, config_path, extract_one_time_secret, load_config, load_json_arg,
@@ -1433,6 +1433,53 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     client.fork_sandbox(sandbox_id, &req).await?
                 }
                 SandboxAction::Delete { sandbox_id } => client.delete_sandbox(sandbox_id).await?,
+                SandboxAction::Pause { sandbox_id } => client.pause_sandbox(sandbox_id).await?,
+                SandboxAction::Resume { sandbox_id } => client.resume_sandbox(sandbox_id).await?,
+                SandboxAction::Checkpoint { sandbox_id } => {
+                    client.checkpoint_sandbox(sandbox_id).await?
+                }
+                SandboxAction::Ssh {
+                    sandbox_id,
+                    spec,
+                    allow_cidrs,
+                    ssh_key,
+                    ttl,
+                    print_command,
+                } => {
+                    let body = platform_cmds::build_ssh_token_payload(
+                        spec.as_deref(),
+                        allow_cidrs,
+                        ssh_key.as_deref(),
+                        *ttl,
+                    )?;
+                    let resp = client
+                        .create_sandbox_ssh_token(sandbox_id, body.as_ref())
+                        .await?;
+                    platform_cmds::format_ssh_token_response(resp, *print_command)
+                }
+                SandboxAction::UpgradeOpenshell { sandbox_id, tier } => {
+                    client.upgrade_sandbox_openshell(sandbox_id, tier).await?
+                }
+                SandboxAction::Network { action } => match action {
+                    SandboxNetworkAction::List => client.list_sandbox_networks().await?,
+                    SandboxNetworkAction::Create { name, rules } => {
+                        let cleaned = name.trim();
+                        if cleaned.is_empty() {
+                            return Err(ClientError::Config(
+                                "Sandbox network --name cannot be empty".to_string(),
+                            ));
+                        }
+                        let mut parsed_rules = Vec::with_capacity(rules.len());
+                        for r in rules {
+                            parsed_rules.push(platform_cmds::parse_sandbox_network_rule(r)?);
+                        }
+                        let body = serde_json::json!({
+                            "name": cleaned,
+                            "rules": parsed_rules,
+                        });
+                        client.create_sandbox_network(&body).await?
+                    }
+                },
             }
         }
         Commands::Train { action } => {
@@ -1622,6 +1669,9 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 }
                 ComputeAction::Terminate { allocation_id } => {
                     client.terminate_compute_instance(allocation_id).await?
+                }
+                ComputeAction::Pods { action } => {
+                    platform_cmds::handle_pods(&client, action, idem_key.as_deref()).await?
                 }
             }
         }
@@ -2551,5 +2601,308 @@ mod tests {
             legacy.profiles["dev"].grid_url.as_deref(),
             Some("https://bff.test.fwdi.ai")
         );
+    }
+
+    #[test]
+    fn pods_and_sandbox_parity_cli_parsing_payload_serialization_and_cidr_fail_closed() {
+        let cases: &[&[&str]] = &[
+            &[
+                "fwdi",
+                "pods",
+                "availability",
+                "--kind",
+                "gpu",
+                "--capacity",
+                "spot",
+                "--cloud",
+                "gcp",
+                "--residency",
+                "eu_gdpr",
+                "--sku",
+                "l4",
+                "--available-only",
+            ],
+            &[
+                "fwdi",
+                "compute",
+                "pods",
+                "availability",
+                "--kind",
+                "cpu",
+                "--capacity",
+                "all",
+                "--cloud",
+                "any",
+                "--residency",
+                "global",
+            ],
+            &[
+                "fwdi",
+                "pods",
+                "create",
+                "--image",
+                "pytorch/pytorch:2.4",
+                "--name",
+                "train-pod",
+                "--image-pull-secret",
+                "regcred",
+                "--kind",
+                "gpu",
+                "--sku",
+                "l4",
+                "--gpu-count",
+                "1",
+                "--vcpus",
+                "4",
+                "--memory-gib",
+                "16G",
+                "--arch",
+                "amd64",
+                "--ephemeral-disk-gib",
+                "80",
+                "--capacity",
+                "spot",
+                "--interruption-policy",
+                "checkpoint_and_requeue",
+                "--max-price",
+                "0.85",
+                "--price-quote-token",
+                "qt_signed_123",
+                "--allow-fallback-to-on-demand",
+                "--cloud",
+                "gcp",
+                "--residency",
+                "us_only",
+                "--region",
+                "us-central1",
+                "--command",
+                "python3",
+                "--arg",
+                "train.py",
+                "--env",
+                "EPOCHS=10",
+                "--secret-ref",
+                "HF_TOKEN=hf-secret:token",
+                "--port",
+                "8000:http:org",
+                "--port",
+                "5432:tcp:203.0.113.7/32",
+                "--volume",
+                "vol_1:/data:ro",
+                "--ssh",
+                "--ssh-key",
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@example.com",
+                "--ssh-allow-cidr",
+                "203.0.113.7/32",
+            ],
+            &[
+                "fwdi",
+                "compute",
+                "pods",
+                "list",
+                "--status",
+                "running",
+                "--kind",
+                "gpu",
+                "--capacity",
+                "spot",
+                "--cloud",
+                "aws",
+                "--region",
+                "us-east-2",
+                "--limit",
+                "25",
+            ],
+            &[
+                "fwdi",
+                "pods",
+                "exec",
+                "pod_1",
+                "--workdir",
+                "/app",
+                "--timeout",
+                "90",
+                "--",
+                "python3",
+                "-c",
+                "print(1)",
+            ],
+            &[
+                "fwdi",
+                "pods",
+                "exec",
+                "pod_1",
+                "--spec",
+                r#"{"command":["nvidia-smi"]}"#,
+            ],
+            &[
+                "fwdi",
+                "pods",
+                "logs",
+                "pod_1",
+                "--tail-lines",
+                "200",
+                "--since-seconds",
+                "600",
+                "--timestamps",
+            ],
+            &[
+                "fwdi",
+                "pods",
+                "ssh",
+                "pod_1",
+                "--allow-cidr",
+                "203.0.113.7/32",
+                "--ttl",
+                "300",
+                "--print-command",
+            ],
+            &["fwdi", "pods", "ssh-token", "pod_1"],
+            &["fwdi", "pods", "tunnels", "list", "pod_1"],
+            &[
+                "fwdi",
+                "pods",
+                "tunnels",
+                "create",
+                "pod_1",
+                "--port",
+                "8000",
+                "--protocol",
+                "http",
+                "--auth",
+                "public",
+            ],
+            &[
+                "fwdi",
+                "pods",
+                "tunnels",
+                "create",
+                "pod_1",
+                "--port",
+                "5432",
+                "--protocol",
+                "tcp",
+                "--allow-cidr",
+                "203.0.113.7/32",
+            ],
+            &["fwdi", "sandbox", "pause", "sbx_1"],
+            &["fwdi", "sandbox", "resume", "sbx_1"],
+            &["fwdi", "sandbox", "checkpoint", "sbx_1"],
+            &[
+                "fwdi",
+                "sandbox",
+                "ssh",
+                "sbx_1",
+                "--allow-cidr",
+                "203.0.113.7/32",
+                "--ttl",
+                "300",
+                "--print-command",
+            ],
+            &["fwdi", "sandbox", "ssh-token", "sbx_1"],
+            &[
+                "fwdi",
+                "sandbox",
+                "upgrade-openshell",
+                "sbx_1",
+                "--tier",
+                "dedicated_openshell_n4a",
+            ],
+            &["fwdi", "sandbox", "network", "list"],
+            &[
+                "fwdi",
+                "sandbox",
+                "network",
+                "create",
+                "--name",
+                "agent-mesh",
+                "--rule",
+                "web:db:5432:tcp",
+                "--rule",
+                "api->cache:6379/tcp",
+            ],
+        ];
+        for argv in cases {
+            Cli::try_parse_from(*argv).unwrap_or_else(|e| panic!("failed parsing {argv:?}: {e}"));
+        }
+
+        // Verify payload defaults: native OCI ENTRYPOINT/CMD preserved & interruptionPolicy defaults to terminate.
+        let default_payload =
+            platform_cmds::build_create_compute_pod_payload(&platform_cmds::CreatePodArgs {
+                image: Some("pytorch/pytorch:2.4".to_string()),
+                kind: Some("cpu".to_string()),
+                sku: Some("cpu_arm64".to_string()),
+                vcpus: Some(4),
+                memory_gib: Some(16),
+                arch: Some("arm64".to_string()),
+                ephemeral_disk_gib: Some(50),
+                residency: Some("eu_gdpr".to_string()),
+                env: vec!["LOG_LEVEL=info".to_string()],
+                secret_refs: vec!["API_SECRET=my-sec".to_string()],
+                ports: vec![
+                    "8000:http:public".to_string(),
+                    "5432:tcp:2001:db8::1/128".to_string(),
+                ],
+                volumes: vec!["vol_1:/workspace/data:ro".to_string()],
+                ssh: true,
+                ssh_allow_cidrs: vec!["203.0.113.7/32".to_string()],
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(default_payload["interruptionPolicy"], "terminate");
+        assert_eq!(default_payload["computeKind"], "cpu");
+        assert_eq!(default_payload["gpuCount"], 0);
+        assert_eq!(default_payload["placementZone"], "eu");
+        assert_eq!(default_payload["residency"], "eu_gdpr");
+        assert!(default_payload.get("command").is_none());
+        assert_eq!(default_payload["ports"][0]["requireAuth"], false);
+        assert_eq!(
+            default_payload["ports"][1]["allowedCidrs"],
+            serde_json::json!(["2001:db8::1/128"])
+        );
+        assert_eq!(default_payload["volumeMounts"][0]["readOnly"], true);
+
+        // Fail-closed: --ssh without --ssh-allow-cidr refused.
+        assert!(
+            platform_cmds::build_create_compute_pod_payload(&platform_cmds::CreatePodArgs {
+                image: Some("alpine:3.20".to_string()),
+                ssh: true,
+                ..Default::default()
+            })
+            .is_err()
+        );
+
+        // Fail-closed: raw TCP port without CIDR refused.
+        assert!(platform_cmds::parse_pod_port_spec("5432:tcp").is_err());
+        assert!(platform_cmds::parse_pod_port_spec("5432:tcp:203.0.113.7").is_err());
+
+        // Allowed when --spec explicitly provides sshAllowedCidrs.
+        let spec_payload =
+            platform_cmds::build_create_compute_pod_payload(&platform_cmds::CreatePodArgs {
+                spec: Some(
+                    r#"{"name":"from-spec","image":"alpine:3.20","sshEnabled":true,"sshAllowedCidrs":["203.0.113.7/32"]}"#
+                        .to_string(),
+                ),
+                ssh: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            spec_payload["sshAllowedCidrs"],
+            serde_json::json!(["203.0.113.7/32"])
+        );
+
+        // Sandbox network rule parser supports colon, arrow, and JSON forms.
+        let r1 = platform_cmds::parse_sandbox_network_rule("web:db:5432:tcp").unwrap();
+        assert_eq!(
+            r1,
+            serde_json::json!({"sourceTag":"web","targetTag":"db","port":5432,"protocol":"tcp"})
+        );
+        let r2 = platform_cmds::parse_sandbox_network_rule("api->dns:53/udp").unwrap();
+        assert_eq!(
+            r2,
+            serde_json::json!({"sourceTag":"api","targetTag":"dns","port":53,"protocol":"udp"})
+        );
+        assert!(platform_cmds::parse_sandbox_network_rule("bad-rule").is_err());
     }
 }
