@@ -178,22 +178,39 @@ pub enum Commands {
         #[command(subcommand)]
         action: BenchAction,
     },
-    /// Send an authenticated request directly to any Forward Intelligence API endpoint
+    /// Call any public or partner operation in the Forward Intelligence contract by operationId or HTTP path
     Api {
+        /// List available contract operations (filter optionally with --area)
+        #[arg(long, default_value_t = false)]
+        list: bool,
+        /// Filter `--list` by functional area (e.g. clusters, agents, model_factory, compute, secops)
+        #[arg(long)]
+        area: Option<String>,
+        /// Describe one operation's inputs, required scopes, human-only flag, and host
+        #[arg(long)]
+        describe: Option<String>,
         /// Target Forward host: grid (default), api, or auth
         #[arg(long, default_value = "grid", value_parser = ["grid", "bff", "api", "inference", "auth", "identity"])]
         host: String,
-        /// HTTP method: GET, POST, PUT, PATCH, or DELETE
+        /// HTTP method when calling a raw path: GET, POST, PUT, PATCH, or DELETE
         #[arg(long, short = 'X', default_value = "GET")]
         method: String,
-        /// Relative API path starting with '/' (e.g. /v1/clusters)
-        path: String,
+        /// Path parameter key=value for operationId invocation (repeatable)
+        #[arg(long = "param", short = 'p')]
+        params: Vec<String>,
         /// Query parameter key=value (repeatable)
         #[arg(long = "query", short = 'q')]
         query: Vec<String>,
-        /// JSON request body (inline JSON object or path to a JSON file)
+        /// JSON request body (inline JSON object or @path/to/file.json)
         #[arg(long, short = 'd')]
         data: Option<String>,
+        /// Confirm mutating/destructive operations without interactive prompt
+        #[arg(long, short = 'y', default_value_t = false)]
+        yes: bool,
+        /// Operation ID (e.g. listClusterAddons), HTTP method, or path starting with '/'
+        target: Option<String>,
+        /// Optional second positional argument when invoking `fwdi api GET /v1/...`
+        path_arg: Option<String>,
     },
     /// Authenticate your CLI profile (shortcut for `fwdi auth login`)
     Login {
@@ -213,6 +230,9 @@ pub enum Commands {
         timeout: u64,
         #[arg(long)]
         scope: Option<String>,
+        /// Use RFC 8628 Device Authorization Flow for remote/SSH machines without a local browser
+        #[arg(long, default_value_t = false)]
+        device: bool,
     },
     /// Inspect Forward Intelligence platform status
     Status {
@@ -370,6 +390,14 @@ pub enum AuthAction {
         /// Optional space-separated OAuth scopes for --browser login
         #[arg(long)]
         scope: Option<String>,
+        /// Use RFC 8628 Device Authorization Flow for remote/SSH machines without a local browser
+        #[arg(long, default_value_t = false)]
+        device: bool,
+    },
+    /// Switch active organization on the current profile without re-authenticating
+    SwitchOrg {
+        /// Organization ID to bind as the active default
+        org_id: String,
     },
     Status,
     Whoami,
@@ -1036,7 +1064,7 @@ pub enum ClusterMaintenanceWindowsAction {
     },
     Create {
         cluster_id: String,
-        #[arg(long = "org-id")]
+        #[arg(long = "approved-org-id", visible_alias = "company-org-id")]
         approved_org_id: String,
         #[arg(long = "action", required = true)]
         allowed_actions: Vec<String>,
@@ -1121,6 +1149,70 @@ pub enum SandboxAction {
     #[command(alias = "terminate")]
     Delete {
         sandbox_id: String,
+    },
+    /// Pause a running sandbox (`POST /v1/sandboxes/{id}/pause`)
+    Pause {
+        sandbox_id: String,
+    },
+    /// Resume a paused sandbox (`POST /v1/sandboxes/{id}/resume`)
+    Resume {
+        sandbox_id: String,
+    },
+    /// Checkpoint a sandbox's disk state (`POST /v1/sandboxes/{id}/checkpoint`)
+    Checkpoint {
+        sandbox_id: String,
+    },
+    /// Mint a short-lived SSH certificate and connection command (`POST /v1/sandboxes/{id}/ssh-token`)
+    #[command(name = "ssh", alias = "ssh-token")]
+    Ssh {
+        sandbox_id: String,
+        /// Optional inline JSON or file path request spec
+        #[arg(long)]
+        spec: Option<String>,
+        /// Allowed client IPv4/IPv6 CIDR for SSH access (repeatable, e.g. 203.0.113.7/32)
+        #[arg(long = "allow-cidr")]
+        allow_cidrs: Vec<String>,
+        /// Optional SSH public key string or `.pub` file path
+        #[arg(long = "ssh-key")]
+        ssh_key: Option<String>,
+        /// Short-lived SSH certificate TTL in seconds (60..=3600)
+        #[arg(long)]
+        ttl: Option<u32>,
+        /// Return ready-to-run SSH command metadata
+        #[arg(long, default_value_t = false)]
+        print_command: bool,
+    },
+    /// Upgrade a sandbox to Dedicated OpenShell (`POST /v1/sandboxes/{id}/upgrade-openshell`)
+    #[command(name = "upgrade-openshell")]
+    UpgradeOpenshell {
+        sandbox_id: String,
+        /// Target Dedicated OpenShell tier
+        #[arg(
+            long,
+            default_value = "dedicated_openshell_c4a",
+            value_parser = ["dedicated_openshell_c4", "dedicated_openshell_c4a", "dedicated_openshell_n4a"]
+        )]
+        tier: String,
+    },
+    /// Manage Private Sandbox Networks (`GET/POST /v1/sandboxes/networks`)
+    Network {
+        #[command(subcommand)]
+        action: SandboxNetworkAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SandboxNetworkAction {
+    /// List Private Sandbox Networks
+    List,
+    /// Create a Private Sandbox Network
+    Create {
+        /// Private Sandbox Network name
+        #[arg(long)]
+        name: String,
+        /// Optional tag firewall rule (`src:dst:port[:tcp|udp]`, `src->dst:port[/tcp|/udp]`, or inline JSON; repeatable)
+        #[arg(long = "rule")]
+        rules: Vec<String>,
     },
 }
 
@@ -1289,6 +1381,11 @@ pub enum ComputeAction {
     },
     Terminate {
         allocation_id: String,
+    },
+    /// Manage GPU and CPU Forward Compute Pods (alias for `fwdi pods`)
+    Pods {
+        #[command(subcommand)]
+        action: PodsAction,
     },
 }
 

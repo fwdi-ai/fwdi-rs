@@ -21,7 +21,9 @@ pub use fwdi_client::{
     PkcePair, RequestOptions, RotateKeyResult, SseEvent, SseParser, UpdateDeploymentRequest,
     UpdateServiceAccountRequest, build_localhost_redirect_uri, build_oauth_authorize_url,
     compute_pkce_s256_challenge, exchange_oauth_authorization_code, generate_oauth_state,
-    generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client,
+    generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client, validate_cidr,
+    validate_cidr_allowlist, validate_compute_pod_create_allowlists,
+    validate_compute_pod_tunnel_allowlists,
 };
 use serde::Deserialize;
 

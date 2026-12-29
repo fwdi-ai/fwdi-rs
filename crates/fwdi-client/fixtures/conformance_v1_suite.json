@@ -428,6 +428,345 @@
           "rotated_secret_9876543210"
         ]
       }
+    },
+    {
+      "id": "auth_401_token_revoked",
+      "category": "auth",
+      "request": {
+        "method": "GET",
+        "path": "/v1/deployments"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "headers": {
+            "X-Request-Id": "req_conf_401_rev"
+          },
+          "body": {
+            "detail": "Token has been revoked",
+            "code": "TOKEN_REVOKED",
+            "message": "Token has been revoked",
+            "requestId": "req_conf_401_rev",
+            "retryable": false
+          }
+        }
+      ],
+      "expected": {
+        "errorCode": "TOKEN_REVOKED",
+        "cliExitCode": 3,
+        "retryable": false,
+        "attempts": 1,
+        "requestId": "req_conf_401_rev"
+      }
+    },
+    {
+      "id": "auth_403_entitlement_required",
+      "category": "auth",
+      "request": {
+        "method": "POST",
+        "path": "/v1/clusters"
+      },
+      "responses": [
+        {
+          "status": 403,
+          "headers": {
+            "X-Request-Id": "req_conf_403_ent"
+          },
+          "body": {
+            "detail": "Organization lacks dedicated cluster entitlement",
+            "code": "ENTITLEMENT_REQUIRED",
+            "message": "Organization lacks dedicated cluster entitlement",
+            "requestId": "req_conf_403_ent",
+            "retryable": false
+          }
+        }
+      ],
+      "expected": {
+        "errorCode": "ENTITLEMENT_REQUIRED",
+        "cliExitCode": 4,
+        "retryable": false,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "auth_403_quota_exceeded",
+      "category": "auth",
+      "request": {
+        "method": "POST",
+        "path": "/v1/sandboxes"
+      },
+      "responses": [
+        {
+          "status": 403,
+          "headers": {
+            "X-Request-Id": "req_conf_403_quota"
+          },
+          "body": {
+            "detail": "Organization sandbox quota exceeded",
+            "code": "QUOTA_EXCEEDED",
+            "message": "Organization sandbox quota exceeded",
+            "requestId": "req_conf_403_quota",
+            "retryable": false
+          }
+        }
+      ],
+      "expected": {
+        "errorCode": "QUOTA_EXCEEDED",
+        "cliExitCode": 4,
+        "retryable": false,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "error_404_not_found",
+      "category": "error",
+      "request": {
+        "method": "GET",
+        "path": "/v1/deployments/dep_missing"
+      },
+      "responses": [
+        {
+          "status": 404,
+          "headers": {
+            "X-Request-Id": "req_conf_404"
+          },
+          "body": {
+            "detail": "Deployment not found",
+            "code": "NOT_FOUND",
+            "message": "Deployment not found",
+            "requestId": "req_conf_404",
+            "retryable": false
+          }
+        }
+      ],
+      "expected": {
+        "errorCode": "NOT_FOUND",
+        "cliExitCode": 5,
+        "retryable": false,
+        "attempts": 1,
+        "requestId": "req_conf_404"
+      }
+    },
+    {
+      "id": "error_422_validation_error",
+      "category": "error",
+      "request": {
+        "method": "POST",
+        "path": "/v1/deployments",
+        "body": {
+          "gpuCount": -1
+        }
+      },
+      "responses": [
+        {
+          "status": 422,
+          "headers": {
+            "X-Request-Id": "req_conf_422"
+          },
+          "body": {
+            "detail": "gpuCount must be >= 1",
+            "code": "VALIDATION_ERROR",
+            "message": "gpuCount must be >= 1",
+            "requestId": "req_conf_422",
+            "retryable": false
+          }
+        }
+      ],
+      "expected": {
+        "errorCode": "VALIDATION_ERROR",
+        "cliExitCode": 2,
+        "retryable": false,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "error_500_internal_error_no_retry_post",
+      "category": "error",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "idempotent": false,
+        "body": {
+          "model": "open/qwen3.8-flash"
+        }
+      },
+      "responses": [
+        {
+          "status": 500,
+          "headers": {
+            "X-Request-Id": "req_conf_500"
+          },
+          "body": {
+            "detail": "Internal server error",
+            "code": "INTERNAL_ERROR",
+            "message": "Internal server error",
+            "requestId": "req_conf_500",
+            "retryable": false
+          }
+        }
+      ],
+      "expected": {
+        "errorCode": "INTERNAL_ERROR",
+        "cliExitCode": 8,
+        "retryable": false,
+        "attempts": 1,
+        "requestId": "req_conf_500"
+      }
+    },
+    {
+      "id": "retry_non_idempotent_post_503_does_not_retry",
+      "category": "retry",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "idempotent": false,
+        "body": {
+          "model": "open/qwen3.8-flash",
+          "messages": [
+            {
+              "role": "user",
+              "content": "hi"
+            }
+          ]
+        }
+      },
+      "responses": [
+        {
+          "status": 503,
+          "headers": {
+            "Retry-After": "1",
+            "X-Request-Id": "req_conf_503_nonidem"
+          },
+          "body": {
+            "detail": "Upstream temporarily unavailable",
+            "code": "SERVICE_UNAVAILABLE",
+            "message": "Upstream temporarily unavailable",
+            "requestId": "req_conf_503_nonidem",
+            "retryable": true,
+            "retryAfterSeconds": 1
+          }
+        }
+      ],
+      "expected": {
+        "errorCode": "SERVICE_UNAVAILABLE",
+        "cliExitCode": 8,
+        "retryable": true,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "wire_bodyless_post_sets_content_length_zero",
+      "category": "wire",
+      "request": {
+        "method": "POST",
+        "path": "/v1/deployments/dep_conf_1/reconcile",
+        "idempotent": true
+      },
+      "responses": [
+        {
+          "status": 200,
+          "headers": {
+            "X-Request-Id": "req_conf_reconcile"
+          },
+          "body": {
+            "id": "dep_conf_1",
+            "status": "running"
+          }
+        }
+      ],
+      "expected": {
+        "succeeded": true,
+        "attempts": 1,
+        "requiresContentLengthZero": true,
+        "resultStatus": "running"
+      }
+    },
+    {
+      "id": "lifecycle_wait_awaiting_human_stops_cleanly",
+      "category": "lifecycle",
+      "request": {
+        "method": "GET",
+        "path": "/v1/agents/runs/run_conf_hitl",
+        "lifecycle": {
+          "terminalStates": [
+            "completed",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "canceled",
+            "error"
+          ],
+          "awaitingHumanStates": [
+            "interrupted",
+            "awaiting_approval"
+          ]
+        }
+      },
+      "responses": [
+        {
+          "status": 200,
+          "headers": {
+            "X-Poll-After": "1"
+          },
+          "body": {
+            "id": "run_conf_hitl",
+            "status": "running"
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "id": "run_conf_hitl",
+            "status": "awaiting_approval"
+          }
+        }
+      ],
+      "expected": {
+        "terminalStatus": "awaiting_approval",
+        "awaitingHuman": true,
+        "polls": 2
+      }
+    },
+    {
+      "id": "streaming_sse_chunks_and_done",
+      "category": "streaming",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "open/qwen3.8-flash",
+          "stream": true,
+          "messages": [
+            {
+              "role": "user",
+              "content": "hi"
+            }
+          ]
+        }
+      },
+      "sseChunks": [
+        "data: {\"id\":\"cmpl_1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"open/qwen3.8-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"}}]}\n\n",
+        "data: {\"id\":\"cmpl_1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"open/qwen3.8-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo!\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "expected": {
+        "concatenatedText": "Hello!",
+        "chunkCount": 2
+      }
+    },
+    {
+      "id": "download_binary_content_preserves_exact_bytes",
+      "category": "download",
+      "request": {
+        "method": "GET",
+        "path": "/v1/files/file_conf_bin/content"
+      },
+      "binaryPayloadBase64": "RlctQklOLVBBWUxPQUQtAAECAwQ=",
+      "contentType": "application/octet-stream",
+      "expected": {
+        "byteLength": 20,
+        "sha256": "6dd152a7eff69b1a512e53d803a8a71c8dd8b54bf8f1c0b149a3982fedb8838a"
+      }
     }
   ]
 }
