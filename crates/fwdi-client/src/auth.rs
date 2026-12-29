@@ -236,6 +236,51 @@ pub async fn exchange_oauth_authorization_code(
     Ok(parsed)
 }
 
+/// Rotate an OAuth 2.1 refresh token at `{auth_url}/v1/auth/token`, optionally switching
+/// active organization (`organization_id`) without re-authenticating (ENG-10308).
+pub async fn refresh_oauth_token(
+    http: &reqwest::Client,
+    auth_url: &str,
+    refresh_token: &str,
+    client_id: Option<&str>,
+    organization_id: Option<&str>,
+    resource: Option<&str>,
+) -> Result<OAuthTokenResponse, ClientError> {
+    let url = format!("{}/v1/auth/token", auth_url.trim_end_matches('/'));
+    let mut form: Vec<(&str, &str)> = vec![
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+    ];
+    if let Some(cid) = client_id.map(str::trim).filter(|s| !s.is_empty()) {
+        form.push(("client_id", cid));
+    }
+    if let Some(org) = organization_id.map(str::trim).filter(|s| !s.is_empty()) {
+        form.push(("organization_id", org));
+    }
+    if let Some(res) = resource.map(str::trim).filter(|s| !s.is_empty()) {
+        form.push(("resource", res));
+    }
+    let resp = http
+        .post(url)
+        .header("Accept", "application/json")
+        .form(&form)
+        .send()
+        .await?;
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let body = resp.text().await?;
+    if !status.is_success() {
+        return Err(ForwardApiError::from_http(status.as_u16(), &headers, &body).into());
+    }
+    let parsed: OAuthTokenResponse = serde_json::from_str(&body)?;
+    if parsed.access_token.trim().is_empty() {
+        return Err(ClientError::Config(
+            "OAuth token endpoint returned an empty access_token".to_string(),
+        ));
+    }
+    Ok(parsed)
+}
+
 #[derive(Clone)]
 struct CachedToken {
     token: String,

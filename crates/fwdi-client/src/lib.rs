@@ -10,7 +10,7 @@ pub use auth::{
     AuthMode, DEFAULT_AUTH_URL, DEFAULT_K8S_SA_TOKEN_PATH, DynamicClientRegistrationResponse,
     OAuthTokenResponse, OidcProvider, PkcePair, TokenManager, build_localhost_redirect_uri,
     build_oauth_authorize_url, compute_pkce_s256_challenge, exchange_oauth_authorization_code,
-    generate_oauth_state, generate_pkce_s256, register_oauth_client,
+    generate_oauth_state, generate_pkce_s256, refresh_oauth_token, register_oauth_client,
 };
 pub use error::{
     CliExitCode, ClientError, CreateDeploymentRequest, DeploymentListResponse, DeploymentRecord,
