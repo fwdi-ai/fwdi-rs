@@ -1284,13 +1284,6 @@ pub static EXTRA_OPTION_PATCHES: &[NativeOptionPatch] = &[
         ],
     },
     NativeOptionPatch {
-        tokens: &["train", "submit"],
-        options: &[MappedOption {
-            long: "volume",
-            is_flag: false,
-        }],
-    },
-    NativeOptionPatch {
         tokens: &["vector-maps", "points"],
         options: &[MappedOption {
             long: "format",
@@ -6754,32 +6747,6 @@ pub static MAPPED_COMMANDS: &[MappedCommand] = &[
         ],
         confirm: false,
         summary: "Get Dataset Upload Endpoint",
-    },
-    MappedCommand {
-        tokens: &["train", "deploy"],
-        kind: DispatchKind::ApiOp,
-        method: "POST",
-        path: "/v1/training/jobs/{job_id}:deploy",
-        host: HostTarget::Grid,
-        operation_id: "deployJobCheckpoint",
-        tool: "",
-        path_params: &["job_id"],
-        options: &[
-            MappedOption {
-                long: "adapter-name",
-                is_flag: false,
-            },
-            MappedOption {
-                long: "mode",
-                is_flag: false,
-            },
-            MappedOption {
-                long: "step",
-                is_flag: false,
-            },
-        ],
-        confirm: false,
-        summary: "Deploy Job Checkpoint",
     },
     MappedCommand {
         tokens: &["train", "events"],

@@ -888,3 +888,164 @@ fn binary_sends_grant_envelope_header_only_to_grid_host() {
         "x-fwdi-grant-envelope leaked to inference api host!"
     );
 }
+
+#[test]
+fn model_factory_cli_eval_score_and_train_deploy_wire_full_contracts() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let cap_clone = Arc::clone(&captured);
+
+    let srv = std::thread::spawn(move || {
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let hdrs = String::from_utf8_lossy(&raw[..pos]).to_lowercase();
+                    let content_len: usize = hdrs
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    if raw.len() >= pos + 4 + content_len {
+                        break;
+                    }
+                }
+            }
+            cap_clone
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&raw).to_string());
+            let body = r#"{"ok":true,"score":0.9987,"outputTokens":0,"modelRevision":"fwdi-nemotron-3.5-decision-8b@cc5928c3db5f"}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).unwrap();
+        }
+    });
+
+    // 1. Decision model choice scoring via `evals` alias + idempotency key
+    let out_score = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", format!("http://{addr}"))
+        .env("FWDI_API_KEY", "fwk_test_key")
+        .args([
+            "--idempotency-key",
+            "idem-score-1",
+            "evals",
+            "score",
+            "--prompt",
+            "2+2?",
+            "--candidate",
+            "4",
+            "--rubric",
+            "Equal to 4",
+            "--output-kind",
+            "choice",
+            "--choice",
+            "fail",
+            "--choice",
+            "pass",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_score.status.success(),
+        "evals score failed: {}",
+        String::from_utf8_lossy(&out_score.stderr)
+    );
+
+    // 2. 1-click dedicated checkpoint deploy with --gpu-type
+    let out_deploy = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", format!("http://{addr}"))
+        .env("FWDI_API_KEY", "fwk_test_key")
+        .args([
+            "train",
+            "deploy",
+            "job_123",
+            "--step",
+            "200",
+            "--mode",
+            "dedicated",
+            "--gpu-type",
+            "a100_80gb",
+            "--adapter-name",
+            "legal-v2",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_deploy.status.success(),
+        "train deploy failed: {}",
+        String::from_utf8_lossy(&out_deploy.stderr)
+    );
+
+    // 3. train submit with repeatable --volume mount
+    let out_submit = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", format!("http://{addr}"))
+        .env("FWDI_API_KEY", "fwk_test_key")
+        .args([
+            "train",
+            "submit",
+            "--spec",
+            r#"{"kind":"sft","baseModel":"Qwen/Qwen2.5-7B-Instruct"}"#,
+            "--volume",
+            "vol_abc:/data:ro",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_submit.status.success(),
+        "train submit --volume failed: {}",
+        String::from_utf8_lossy(&out_submit.stderr)
+    );
+
+    srv.join().unwrap();
+    let reqs = captured.lock().unwrap();
+    assert_eq!(reqs.len(), 3);
+    assert!(reqs[0].contains("POST /v1/evaluations "));
+    assert!(
+        reqs[0]
+            .to_lowercase()
+            .contains("idempotency-key: idem-score-1")
+    );
+    assert!(reqs[0].contains(r#""outputKind":"choice""#));
+    assert!(reqs[0].contains(r#""choices":["fail","pass"]"#));
+
+    assert!(
+        reqs[1].contains("POST /v1/training/jobs/job_123:deploy "),
+        "req1={}",
+        reqs[1]
+    );
+    assert!(reqs[1].contains(r#""step":200"#), "req1={}", reqs[1]);
+    assert!(
+        reqs[1].contains(r#""mode":"dedicated""#),
+        "req1={}",
+        reqs[1]
+    );
+    assert!(
+        reqs[1].contains(r#""gpuType":"a100_80gb""#),
+        "req1={}",
+        reqs[1]
+    );
+
+    assert!(
+        reqs[2].contains("POST /v1/training/jobs "),
+        "req2={}",
+        reqs[2]
+    );
+    assert!(reqs[2].contains(r#""volumeMounts""#), "req2={}", reqs[2]);
+    assert!(reqs[2].contains("vol_abc"), "req2={}", reqs[2]);
+}

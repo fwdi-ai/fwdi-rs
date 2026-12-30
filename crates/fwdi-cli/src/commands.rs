@@ -147,11 +147,13 @@ pub enum Commands {
         action: TrainAction,
     },
     /// Run hosted evaluations, score outputs, and inspect leaderboards
+    #[command(alias = "evals")]
     Eval {
         #[command(subcommand)]
         action: EvalAction,
     },
     /// Manage persistent training volumes
+    #[command(alias = "volume")]
     Volumes {
         #[command(subcommand)]
         action: VolumesAction,
@@ -1251,6 +1253,9 @@ pub enum TrainAction {
             value_parser = ["lowest_cost_to_finish", "lowest_hourly_rate", "fastest_start"]
         )]
         objective: String,
+        /// Persistent volume mount `VOL_ID:/mount[:ro|rw]` (repeatable)
+        #[arg(long = "volume")]
+        volumes: Vec<String>,
     },
     Pause {
         job_id: String,
@@ -1266,12 +1271,33 @@ pub enum TrainAction {
     Checkpoints {
         job_id: String,
     },
+    /// 1-click deploy a registered checkpoint (`POST /v1/training/jobs/{id}:deploy`)
+    Deploy {
+        job_id: String,
+        /// Checkpoint step to deploy
+        #[arg(long)]
+        step: u64,
+        /// Deployment mode: multi_lora (default) or dedicated
+        #[arg(long, default_value = "multi_lora", value_parser = ["multi_lora", "dedicated"])]
+        mode: String,
+        /// Optional GPU family for dedicated deployments (e.g. l4, a100_40gb, a100_80gb, rtx_pro_6000, h100)
+        #[arg(long)]
+        gpu_type: Option<String>,
+        /// Optional adapter or deployment display name
+        #[arg(long)]
+        adapter_name: Option<String>,
+    },
     Datasets,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum EvalAction {
     List,
+    /// Inspect a hosted evaluation run (`GET /v1/evaluations/hosted/{id}`)
+    #[command(alias = "status")]
+    Get {
+        run_id: String,
+    },
     Run {
         #[arg(long = "env")]
         env_slug: String,
@@ -1279,7 +1305,7 @@ pub enum EvalAction {
         model: String,
         #[arg(long, default_value_t = 1)]
         seeds: u32,
-        #[arg(long, default_value = "hosted")]
+        #[arg(long, default_value = "forward_hosted")]
         provider: String,
         #[arg(long)]
         max_tasks: Option<u32>,
@@ -1290,15 +1316,27 @@ pub enum EvalAction {
         #[arg(long)]
         external_api_base_url: Option<String>,
     },
+    /// Score a candidate output with the non-generative decision model (`POST /v1/evaluations`)
     Score {
         #[arg(long)]
         prompt: String,
         #[arg(long)]
         candidate: String,
+        /// Rubric criteria (optional for opendetector_injection)
         #[arg(long)]
-        rubric: String,
-        #[arg(long, default_value = "rubric")]
+        rubric: Option<String>,
+        /// Scorer mode: rubric (default) or opendetector_injection
+        #[arg(long, default_value = "rubric", value_parser = ["rubric", "opendetector_injection"])]
         mode: String,
+        /// Output kind: boolean (default), choice, or score
+        #[arg(long = "output-kind", default_value = "boolean", value_parser = ["boolean", "choice", "score"])]
+        output_kind: String,
+        /// Choice label when --output-kind=choice (repeatable, e.g. --choice fail --choice partial --choice pass)
+        #[arg(long = "choice")]
+        choices: Vec<String>,
+        /// Logical scorer model identifier
+        #[arg(long, default_value = "forward/rubric-scorer-v1")]
+        model: String,
     },
     Leaderboard {
         #[arg(long = "env")]
@@ -1314,7 +1352,8 @@ pub enum VolumesAction {
         name: String,
         #[arg(long)]
         size_gib: u64,
-        #[arg(long, default_value = "standard")]
+        /// Storage tier: regional_hns_lake (default) or zonal_rapid
+        #[arg(long, default_value = "regional_hns_lake", value_parser = ["regional_hns_lake", "zonal_rapid"])]
         tier: String,
     },
     Delete {
