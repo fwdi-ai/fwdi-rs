@@ -519,6 +519,224 @@ impl ForwardClient {
         Ok(data)
     }
 
+    pub async fn get_training_report(
+        &self,
+        job_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let jid = encode_path_segment(job_id, "job_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/training/jobs/{jid}/report"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_training_scoreboard(
+        &self,
+        job_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let jid = encode_path_segment(job_id, "job_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/training/jobs/{jid}/scoreboard"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_training_events(
+        &self,
+        job_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let jid = encode_path_segment(job_id, "job_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/training/jobs/{jid}/events"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_training_reward_curve(
+        &self,
+        job_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let jid = encode_path_segment(job_id, "job_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/training/jobs/{jid}/reward-curve"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn deploy_training_checkpoint(
+        &self,
+        job_id: &str,
+        spec: &serde_json::Value,
+        idempotency_key: Option<String>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let jid = encode_path_segment(job_id, "job_id")?;
+        let opts = RequestOptions {
+            idempotent: true,
+            idempotency_key,
+            ..Default::default()
+        };
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/training/jobs/{jid}:deploy"),
+                &[],
+                Some(spec),
+                &opts,
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn list_training_artifacts(&self) -> Result<serde_json::Value, ClientError> {
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                "/v1/training/artifacts",
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_training_artifact(
+        &self,
+        artifact_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let aid = encode_path_segment(artifact_id, "artifact_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/training/artifacts/{aid}"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn preview_auto_training(
+        &self,
+        spec: &serde_json::Value,
+    ) -> Result<serde_json::Value, ClientError> {
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                "/v1/training/auto/preview",
+                &[],
+                Some(spec),
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn create_auto_training_plan(
+        &self,
+        spec: &serde_json::Value,
+        idempotency_key: Option<String>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let opts = RequestOptions {
+            idempotent: true,
+            idempotency_key,
+            ..Default::default()
+        };
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                "/v1/training/auto/plans",
+                &[],
+                Some(spec),
+                &opts,
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_auto_training_plan(
+        &self,
+        plan_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let pid = encode_path_segment(plan_id, "plan_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/training/auto/plans/{pid}"),
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn approve_auto_training_plan(
+        &self,
+        plan_id: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let pid = encode_path_segment(plan_id, "plan_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/training/auto/plans/{pid}/approve"),
+                &[],
+                body,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn submit_auto_training_plan(
+        &self,
+        plan_id: &str,
+        idempotency_key: Option<String>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let pid = encode_path_segment(plan_id, "plan_id")?;
+        let opts = RequestOptions {
+            idempotent: true,
+            idempotency_key,
+            ..Default::default()
+        };
+        let (data, _) = self
+            .grid_request(
+                Method::POST,
+                &format!("/v1/training/auto/plans/{pid}/submit"),
+                &[],
+                None,
+                &opts,
+            )
+            .await?;
+        Ok(data)
+    }
+
     pub async fn list_datasets(&self) -> Result<serde_json::Value, ClientError> {
         let (data, _) = self
             .grid_request(
@@ -539,6 +757,20 @@ impl ForwardClient {
             .grid_request(
                 Method::GET,
                 "/v1/evaluations/hosted",
+                &[],
+                None,
+                &RequestOptions::default(),
+            )
+            .await?;
+        Ok(data)
+    }
+
+    pub async fn get_eval(&self, run_id: &str) -> Result<serde_json::Value, ClientError> {
+        let rid = encode_path_segment(run_id, "run_id")?;
+        let (data, _) = self
+            .grid_request(
+                Method::GET,
+                &format!("/v1/evaluations/hosted/{rid}"),
                 &[],
                 None,
                 &RequestOptions::default(),
@@ -573,14 +805,21 @@ impl ForwardClient {
         &self,
         spec: &serde_json::Value,
     ) -> Result<serde_json::Value, ClientError> {
+        self.score_eval_with_idempotency(spec, None).await
+    }
+
+    pub async fn score_eval_with_idempotency(
+        &self,
+        spec: &serde_json::Value,
+        idempotency_key: Option<String>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let opts = RequestOptions {
+            idempotent: idempotency_key.is_some(),
+            idempotency_key,
+            ..Default::default()
+        };
         let (data, _) = self
-            .grid_request(
-                Method::POST,
-                "/v1/evaluations",
-                &[],
-                Some(spec),
-                &RequestOptions::default(),
-            )
+            .grid_request(Method::POST, "/v1/evaluations", &[], Some(spec), &opts)
             .await?;
         Ok(data)
     }
