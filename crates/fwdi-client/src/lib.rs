@@ -43,6 +43,56 @@ use uuid::Uuid;
 
 pub const DEFAULT_API_BASE_URL: &str = "https://api.fwdi.ai";
 pub const DEFAULT_GRID_BASE_URL: &str = "https://bff.fwdi.ai";
+pub const EU_API_BASE_URL: &str = "https://eu.api.fwdi.ai";
+pub const EU_GRID_BASE_URL: &str = "https://eu.bff.fwdi.ai";
+pub const TEST_API_BASE_URL: &str = "https://api.test.fwdi.ai";
+pub const TEST_GRID_BASE_URL: &str = "https://bff.test.fwdi.ai";
+pub const TEST_AUTH_URL: &str = "https://auth.test.fwdi.ai";
+pub const EU_TEST_API_BASE_URL: &str = "https://eu.api.test.fwdi.ai";
+pub const EU_TEST_GRID_BASE_URL: &str = "https://eu.bff.test.fwdi.ai";
+const MAX_RETRY_AFTER_SECS: f64 = 60.0;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegionalEndpoints {
+    pub canonical_region: &'static str,
+    pub api_base_url: &'static str,
+    pub grid_base_url: &'static str,
+    pub auth_url: &'static str,
+}
+
+/// Resolve a canonical Forward Intelligence residency region (`us`, `eu`, `us-central1`,
+/// `europe-west4`, `us-test`, `eu-test`) into its authoritative API, control-plane, and auth URLs.
+pub fn resolve_regional_endpoints(region: &str) -> Result<RegionalEndpoints, ClientError> {
+    match region.trim().to_ascii_lowercase().as_str() {
+        "us" | "us-central1" | "usc1" | "us-prod" | "prod" => Ok(RegionalEndpoints {
+            canonical_region: "us-central1",
+            api_base_url: DEFAULT_API_BASE_URL,
+            grid_base_url: DEFAULT_GRID_BASE_URL,
+            auth_url: DEFAULT_AUTH_URL,
+        }),
+        "eu" | "europe-west4" | "euw4" | "eu-prod" => Ok(RegionalEndpoints {
+            canonical_region: "europe-west4",
+            api_base_url: EU_API_BASE_URL,
+            grid_base_url: EU_GRID_BASE_URL,
+            auth_url: DEFAULT_AUTH_URL,
+        }),
+        "us-test" | "test" | "usc1-test" | "us-central1-test" => Ok(RegionalEndpoints {
+            canonical_region: "us-central1-test",
+            api_base_url: TEST_API_BASE_URL,
+            grid_base_url: TEST_GRID_BASE_URL,
+            auth_url: TEST_AUTH_URL,
+        }),
+        "eu-test" | "euw4-test" | "europe-west4-test" => Ok(RegionalEndpoints {
+            canonical_region: "europe-west4-test",
+            api_base_url: EU_TEST_API_BASE_URL,
+            grid_base_url: EU_TEST_GRID_BASE_URL,
+            auth_url: TEST_AUTH_URL,
+        }),
+        other => Err(ClientError::Config(format!(
+            "Unsupported region {other:?}; expected one of: us, eu, us-central1, europe-west4, us-test, eu-test"
+        ))),
+    }
+}
 
 pub type SleepHook = Arc<dyn Fn(Duration) + Send + Sync>;
 
@@ -339,7 +389,21 @@ impl ForwardClient {
                 req = req.header("content-length", "0").body(Vec::<u8>::new());
             }
 
-            let resp = req.send().await?;
+            let resp = match req.send().await {
+                Ok(r) => r,
+                Err(e) => {
+                    let is_transient_transport =
+                        e.is_connect() || e.is_timeout() || e.is_request() || e.is_body();
+                    if can_retry && is_transient_transport && attempt < self.max_attempts {
+                        let base_ms = (500u64 << (attempt - 1)).min(10_000);
+                        let jitter_ms = (attempt as u64 * 137) % 250;
+                        self.sleep_duration(Duration::from_millis(base_ms + jitter_ms))
+                            .await;
+                        continue;
+                    }
+                    return Err(e.into());
+                }
+            };
             let status = resp.status();
             let resp_headers = resp.headers().clone();
             let raw_body = resp.text().await?;
@@ -349,7 +413,7 @@ impl ForwardClient {
             }
 
             if status.as_u16() == 401
-                && self.tokens.is_refreshable()
+                && token_mgr.is_refreshable()
                 && !refreshed
                 && attempt < self.max_attempts
             {
@@ -361,8 +425,12 @@ impl ForwardClient {
             let is_transient = matches!(status.as_u16(), 429 | 502 | 503 | 504);
             if can_retry && err.retryable && is_transient && attempt < self.max_attempts {
                 let delay = match err.retry_after_seconds {
-                    Some(sec) => Duration::from_secs_f64(sec.max(0.0)),
-                    None => Duration::from_millis((500u64 << (attempt - 1)).min(10_000)),
+                    Some(sec) => Duration::from_secs_f64(sec.clamp(0.0, MAX_RETRY_AFTER_SECS)),
+                    None => {
+                        let base_ms = (500u64 << (attempt - 1)).min(10_000);
+                        let jitter_ms = (attempt as u64 * 137) % 250;
+                        Duration::from_millis(base_ms + jitter_ms)
+                    }
                 };
                 self.sleep_duration(delay).await;
                 continue;
@@ -1116,4 +1184,44 @@ pub fn is_allowed_forward_host(raw_url: &str) -> bool {
         || host.ends_with(".fwdi.ai")
         || host == "forwardintelligence.ai"
         || host.ends_with(".forwardintelligence.ai")
+}
+
+#[cfg(test)]
+mod region_and_resilience_tests {
+    use super::*;
+
+    #[test]
+    fn resolves_canonical_international_regions_and_rejects_unknown() {
+        let us = resolve_regional_endpoints("us").expect("us");
+        assert_eq!(us.canonical_region, "us-central1");
+        assert_eq!(us.api_base_url, "https://api.fwdi.ai");
+        assert_eq!(us.grid_base_url, "https://bff.fwdi.ai");
+        assert_eq!(us.auth_url, "https://auth.fwdi.ai");
+
+        let eu = resolve_regional_endpoints("europe-west4").expect("eu");
+        assert_eq!(eu.canonical_region, "europe-west4");
+        assert_eq!(eu.api_base_url, "https://eu.api.fwdi.ai");
+        assert_eq!(eu.grid_base_url, "https://eu.bff.fwdi.ai");
+        assert_eq!(eu.auth_url, "https://auth.fwdi.ai");
+
+        let eu_alias = resolve_regional_endpoints("EU").expect("EU alias");
+        assert_eq!(eu_alias, eu);
+
+        let eu_test = resolve_regional_endpoints("eu-test").expect("eu-test");
+        assert_eq!(eu_test.api_base_url, "https://eu.api.test.fwdi.ai");
+        assert_eq!(eu_test.grid_base_url, "https://eu.bff.test.fwdi.ai");
+        assert_eq!(eu_test.auth_url, "https://auth.test.fwdi.ai");
+
+        assert!(resolve_regional_endpoints("mars-west1").is_err());
+    }
+
+    #[test]
+    fn host_allowlist_enforces_https_on_eu_and_us_and_rejects_plaintext_or_foreign() {
+        assert!(is_allowed_forward_host("https://eu.api.fwdi.ai"));
+        assert!(is_allowed_forward_host("https://eu.bff.fwdi.ai"));
+        assert!(is_allowed_forward_host("https://eu.bff.test.fwdi.ai"));
+        assert!(!is_allowed_forward_host("http://eu.api.fwdi.ai"));
+        assert!(!is_allowed_forward_host("https://evil.example.com"));
+        assert!(is_allowed_forward_host("http://127.0.0.1:8090"));
+    }
 }

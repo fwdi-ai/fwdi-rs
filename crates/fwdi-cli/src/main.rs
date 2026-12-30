@@ -31,6 +31,7 @@ use fwdi_client::{
     DEFAULT_AUTH_URL, DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH, DelegateAgentRunRequest,
     EstimateAgentRunRequest, ForkSandboxRequest, ForwardClient, ForwardClientConfig, OidcProvider,
     UpdateDeploymentRequest, UpdateServiceAccountRequest, mask_secret, redact_secrets,
+    resolve_regional_endpoints,
 };
 use output::{format_value, project_fields};
 use std::io::Write;
@@ -70,6 +71,10 @@ fn find_python_only_handoff(raw_args: &[String]) -> Option<String> {
                 | "--auth-url"
                 | "--org-id"
                 | "--idempotency-key"
+                | "--grant-envelope"
+                | "--request-timeout"
+                | "--endpoint-region"
+                | "--max-retries"
         ) {
             idx += 2;
             continue;
@@ -104,6 +109,10 @@ fn find_python_local_args(raw_args: &[String]) -> Option<Vec<String>> {
                 | "--auth-url"
                 | "--org-id"
                 | "--idempotency-key"
+                | "--grant-envelope"
+                | "--request-timeout"
+                | "--endpoint-region"
+                | "--max-retries"
         ) {
             idx += 2;
             continue;
@@ -160,28 +169,76 @@ fn resolve_client_inputs(
     org_id: Option<&str>,
     grant_envelope: Option<&str>,
     request_timeout: Option<u64>,
+    region: Option<&str>,
+    max_attempts: Option<usize>,
     overrides: &command_map::AugmentedOverrides,
     stored: &StoredConfig,
-) -> (ForwardClientConfig, Option<String>) {
+) -> Result<(ForwardClientConfig, Option<String>), ClientError> {
     let pname = profile
         .map(str::to_string)
         .or_else(|| env_first(&["FWDI_PROFILE", "FORWARD_PROFILE"]))
         .unwrap_or_else(|| stored.active_profile.clone());
     let entry = stored.profiles.get(&pname).cloned().unwrap_or_default();
 
+    let requested_region = region
+        .map(str::to_string)
+        .or_else(|| env_first(&["FWDI_REGION", "FORWARD_REGION"]))
+        .or_else(|| entry.region.clone());
+    let regional_defaults = match requested_region.as_deref() {
+        Some(r) if !r.trim().is_empty() => Some(resolve_regional_endpoints(r)?),
+        _ => None,
+    };
+
+    let explicit_region = region
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| env_first(&["FWDI_REGION", "FORWARD_REGION"]));
+
     let api_base_url = base_url
         .map(str::to_string)
         .or_else(|| overrides.url.clone())
         .or_else(|| env_first(&["FWDI_BASE_URL", "FORWARD_BASE_URL", "FORWARD_API_BASE"]))
+        .or_else(|| {
+            if explicit_region.is_some() {
+                regional_defaults
+                    .as_ref()
+                    .map(|r| r.api_base_url.to_string())
+            } else {
+                None
+            }
+        })
         .or(entry.base_url)
+        .or_else(|| {
+            regional_defaults
+                .as_ref()
+                .map(|r| r.api_base_url.to_string())
+        })
         .unwrap_or_else(|| DEFAULT_API_BASE_URL.to_string());
     let grid_base_url = grid_url
         .map(str::to_string)
         .or_else(|| overrides.grid_url.clone())
         .or_else(|| env_first(&["FWDI_GRID_URL", "FORWARD_GRID_URL"]))
+        .or_else(|| {
+            if explicit_region.is_some() {
+                regional_defaults
+                    .as_ref()
+                    .map(|r| r.grid_base_url.to_string())
+            } else {
+                None
+            }
+        })
         .or(entry.grid_url)
+        .or_else(|| {
+            regional_defaults
+                .as_ref()
+                .map(|r| r.grid_base_url.to_string())
+        })
         .unwrap_or_else(|| {
-            if api_base_url.contains("test.") {
+            if api_base_url.contains("eu.api.test.") {
+                "https://eu.bff.test.fwdi.ai".to_string()
+            } else if api_base_url.contains("eu.api.") {
+                "https://eu.bff.fwdi.ai".to_string()
+            } else if api_base_url.contains("test.") {
                 "https://bff.test.fwdi.ai".to_string()
             } else {
                 DEFAULT_GRID_BASE_URL.to_string()
@@ -191,7 +248,15 @@ fn resolve_client_inputs(
         .map(str::to_string)
         .or_else(|| overrides.auth_url.clone())
         .or_else(|| env_first(&["FWDI_AUTH_URL", "FORWARD_AUTH_URL"]))
+        .or_else(|| {
+            if explicit_region.is_some() {
+                regional_defaults.as_ref().map(|r| r.auth_url.to_string())
+            } else {
+                None
+            }
+        })
         .or(entry.auth_url)
+        .or_else(|| regional_defaults.as_ref().map(|r| r.auth_url.to_string()))
         .unwrap_or_else(|| {
             if api_base_url.contains("test.") {
                 "https://auth.test.fwdi.ai".to_string()
@@ -293,8 +358,19 @@ fn resolve_client_inputs(
         })
         .map(|s| s.clamp(1, 600))
         .unwrap_or(180);
+    let resolved_max_attempts = max_attempts
+        .or_else(|| {
+            env_first(&[
+                "FWDI_MAX_RETRIES",
+                "FWDI_MAX_ATTEMPTS",
+                "FORWARD_MAX_ATTEMPTS",
+            ])
+            .and_then(|v| v.parse::<usize>().ok())
+        })
+        .map(|n| n.clamp(1, 10))
+        .unwrap_or(3);
 
-    (
+    Ok((
         ForwardClientConfig {
             api_base_url,
             grid_base_url,
@@ -304,11 +380,12 @@ fn resolve_client_inputs(
             grant_envelope,
             auth,
             control_plane_auth,
+            max_attempts: resolved_max_attempts,
             timeout: std::time::Duration::from_secs(timeout_secs),
             ..Default::default()
         },
         resolved_bearer,
-    )
+    ))
 }
 
 fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, ClientError> {
@@ -320,9 +397,11 @@ fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, Clien
         cli.org_id.as_deref(),
         cli.grant_envelope.as_deref(),
         cli.request_timeout,
+        cli.endpoint_region.as_deref(),
+        cli.max_retries,
         &command_map::AugmentedOverrides::default(),
         stored,
-    );
+    )?;
     ForwardClient::new(cfg)
 }
 
@@ -461,10 +540,26 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 (st, serde_json::to_value(report.probes)?)
             };
 
+            let resolved_region = cli
+                .endpoint_region
+                .clone()
+                .or_else(|| entry.and_then(|e| e.region.clone()))
+                .unwrap_or_else(|| {
+                    if client.api_base_url().contains("eu.api.test.") {
+                        "europe-west4-test".to_string()
+                    } else if client.api_base_url().contains("eu.api.") {
+                        "europe-west4".to_string()
+                    } else if client.api_base_url().contains("test.") {
+                        "us-central1-test".to_string()
+                    } else {
+                        "us-central1".to_string()
+                    }
+                });
             serde_json::json!({
                 "status": status,
                 "offline": offline,
                 "profile": active_pname,
+                "region": resolved_region,
                 "configPath": cfg_file.display().to_string(),
                 "apiBaseUrl": client.api_base_url(),
                 "gridBaseUrl": client.grid_base_url(),
@@ -483,6 +578,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                             "profile": name,
                             "active": name == &stored.active_profile,
                             "authMethod": entry.auth_method_label(),
+                            "region": entry.region,
                             "orgId": entry.org_id,
                             "apiBaseUrl": entry.base_url.as_deref().unwrap_or(DEFAULT_API_BASE_URL),
                             "gridBaseUrl": entry.grid_url.as_deref().unwrap_or(DEFAULT_GRID_BASE_URL),
@@ -560,14 +656,24 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     .get(&active_pname)
                     .cloned()
                     .unwrap_or_default();
+                let regional = match cli
+                    .endpoint_region
+                    .as_deref()
+                    .or(existing.region.as_deref())
+                {
+                    Some(r) if !r.trim().is_empty() => Some(resolve_regional_endpoints(r)?),
+                    _ => None,
+                };
                 let auth_url = cli
                     .auth_url
                     .clone()
+                    .or_else(|| regional.as_ref().map(|r| r.auth_url.to_string()))
                     .or(existing.auth_url.clone())
                     .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
                 let grid_url = cli
                     .grid_url
                     .clone()
+                    .or_else(|| regional.as_ref().map(|r| r.grid_base_url.to_string()))
                     .or(existing.grid_url.clone())
                     .unwrap_or_else(|| DEFAULT_GRID_BASE_URL.to_string());
                 let login =
@@ -586,6 +692,10 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     grid_url: cli.grid_url.clone().or(existing.grid_url),
                     auth_url: Some(auth_url),
                     org_id: cli.org_id.clone().or(existing.org_id),
+                    region: regional
+                        .as_ref()
+                        .map(|r| r.canonical_region.to_string())
+                        .or(existing.region),
                 };
                 stored.active_profile = active_pname.clone();
                 stored.profiles.insert(active_pname.clone(), entry);
@@ -605,14 +715,24 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     .get(&active_pname)
                     .cloned()
                     .unwrap_or_default();
+                let regional = match cli
+                    .endpoint_region
+                    .as_deref()
+                    .or(existing.region.as_deref())
+                {
+                    Some(r) if !r.trim().is_empty() => Some(resolve_regional_endpoints(r)?),
+                    _ => None,
+                };
                 let auth_url = cli
                     .auth_url
                     .clone()
+                    .or_else(|| regional.as_ref().map(|r| r.auth_url.to_string()))
                     .or(existing.auth_url.clone())
                     .unwrap_or_else(|| DEFAULT_AUTH_URL.to_string());
                 let grid_url = cli
                     .grid_url
                     .clone()
+                    .or_else(|| regional.as_ref().map(|r| r.grid_base_url.to_string()))
                     .or(existing.grid_url.clone())
                     .unwrap_or_else(|| DEFAULT_GRID_BASE_URL.to_string());
                 let login = run_browser_pkce_login(
@@ -636,6 +756,10 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     grid_url: cli.grid_url.clone().or(existing.grid_url),
                     auth_url: Some(auth_url),
                     org_id: cli.org_id.clone().or(existing.org_id),
+                    region: regional
+                        .as_ref()
+                        .map(|r| r.canonical_region.to_string())
+                        .or(existing.region),
                 };
                 stored.active_profile = active_pname.clone();
                 stored.profiles.insert(active_pname.clone(), entry);
@@ -661,6 +785,12 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                             .to_string(),
                     ));
                 }
+                let resolved_region = match cli.endpoint_region.as_deref() {
+                    Some(r) if !r.trim().is_empty() => {
+                        Some(resolve_regional_endpoints(r)?.canonical_region.to_string())
+                    }
+                    _ => None,
+                };
                 let entry = ProfileEntry {
                     api_key: key.clone(),
                     grid_token: None,
@@ -674,6 +804,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     grid_url: cli.grid_url.clone(),
                     auth_url: cli.auth_url.clone(),
                     org_id: cli.org_id.clone(),
+                    region: resolved_region,
                 };
                 let method = entry.auth_method_label();
                 stored.active_profile = active_pname.clone();
@@ -2340,7 +2471,7 @@ async fn main() -> ExitCode {
         let fields = matches.get_one::<String>("fields").cloned();
         let stored = load_config();
         let overrides = command_map::extract_augmented_overrides(&matches);
-        let (cfg, bearer) = resolve_client_inputs(
+        let (cfg, bearer) = match resolve_client_inputs(
             matches.get_one::<String>("profile").map(String::as_str),
             matches.get_one::<String>("base_url").map(String::as_str),
             matches.get_one::<String>("grid_url").map(String::as_str),
@@ -2350,9 +2481,16 @@ async fn main() -> ExitCode {
                 .get_one::<String>("grant_envelope")
                 .map(String::as_str),
             matches.get_one::<u64>("request_timeout").copied(),
+            matches
+                .get_one::<String>("endpoint_region")
+                .map(String::as_str),
+            matches.get_one::<usize>("max_retries").copied(),
             &overrides,
             &stored,
-        );
+        ) {
+            Ok(res) => res,
+            Err(err) => return emit_error_and_exit(err, out_fmt),
+        };
         let client = match ForwardClient::new(cfg) {
             Ok(c) => c,
             Err(err) => return emit_error_and_exit(err, out_fmt),
