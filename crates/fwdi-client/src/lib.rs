@@ -43,6 +43,50 @@ use uuid::Uuid;
 
 pub const DEFAULT_API_BASE_URL: &str = "https://api.fwdi.ai";
 pub const DEFAULT_GRID_BASE_URL: &str = "https://bff.fwdi.ai";
+pub const TARGET_REGION_HEADER: &str = "x-fwdi-target-region";
+pub const EXECUTION_REGION_HEADER: &str = "x-fwdi-execution-region";
+pub const RESIDENCY_MODE_HEADER: &str = "x-fwdi-residency-mode";
+
+/// Audit headers returned by Gateway/Grid on admitted two-axis residency requests (`ENG-11160`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResidencyAuditHeaders {
+    pub execution_region: Option<String>,
+    pub residency_mode: Option<String>,
+}
+
+/// Resolve canonical regional `(api_base_url, grid_base_url)` endpoints for a residency/compute region
+/// so EU/BR-EU home profiles default to `eu.api.fwdi.ai` / `eu.bff.fwdi.ai` without crossing US ingress.
+pub fn resolve_regional_endpoints(
+    region: &str,
+    is_test_env: bool,
+) -> Option<(&'static str, &'static str)> {
+    match region.trim().to_ascii_lowercase().as_str() {
+        "eu" | "eu-west-1" | "europe-west4" | "euw4" => Some(if is_test_env {
+            ("https://eu.api.test.fwdi.ai", "https://eu.bff.test.fwdi.ai")
+        } else {
+            ("https://eu.api.fwdi.ai", "https://eu.bff.fwdi.ai")
+        }),
+        "us" | "us-west-2" | "us-central1" | "usc1" => Some(if is_test_env {
+            ("https://api.test.fwdi.ai", "https://bff.test.fwdi.ai")
+        } else {
+            ("https://us.api.fwdi.ai", "https://us.bff.fwdi.ai")
+        }),
+        "br" | "sa-east-1" | "southamerica-east1" | "sae1" => Some(if is_test_env {
+            ("https://br.api.test.fwdi.ai", "https://br.bff.test.fwdi.ai")
+        } else {
+            ("https://br.api.fwdi.ai", "https://br.bff.fwdi.ai")
+        }),
+        "apac" | "ap-northeast-1" | "asia-northeast1" | "asne1" => Some(if is_test_env {
+            (
+                "https://apac.api.test.fwdi.ai",
+                "https://apac.bff.test.fwdi.ai",
+            )
+        } else {
+            ("https://apac.api.fwdi.ai", "https://apac.bff.fwdi.ai")
+        }),
+        _ => None,
+    }
+}
 
 pub type SleepHook = Arc<dyn Fn(Duration) + Send + Sync>;
 
@@ -67,6 +111,8 @@ pub struct ForwardClientConfig {
     /// Optional signed commercial entitlement grant envelope sent as `X-Fwdi-Grant-Envelope`
     /// strictly on control-plane (`bff.fwdi.ai`) requests.
     pub grant_envelope: Option<String>,
+    /// Optional explicit customer-chosen execution region or `"global"` sent as `X-Fwdi-Target-Region` (`ENG-11160`).
+    pub target_region: Option<String>,
     pub auth: AuthMode,
     /// Optional separate control-plane credential (`bff.fwdi.ai` / `auth.fwdi.ai`) when both an
     /// inference API key and a human/OAuth session token are configured simultaneously.
@@ -89,6 +135,7 @@ impl Default for ForwardClientConfig {
             act_for_org: None,
             action_request_id: None,
             grant_envelope: None,
+            target_region: None,
             auth: AuthMode::None,
             control_plane_auth: None,
             max_attempts: 3,
@@ -113,6 +160,8 @@ pub struct ForwardClient {
     pub(crate) act_for_org: Option<String>,
     pub(crate) action_request_id: Option<String>,
     pub(crate) grant_envelope: Option<String>,
+    pub(crate) target_region: Option<String>,
+    last_residency: Arc<std::sync::Mutex<Option<ResidencyAuditHeaders>>>,
     max_attempts: usize,
     sleep_hook: Option<SleepHook>,
     pub(crate) skip_real_sleep: bool,
@@ -155,6 +204,11 @@ impl ForwardClient {
                 .grant_envelope
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
+            target_region: cfg
+                .target_region
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            last_residency: Arc::new(std::sync::Mutex::new(None)),
             max_attempts: cfg.max_attempts.max(1),
             sleep_hook: cfg.sleep_hook,
             skip_real_sleep: cfg.skip_real_sleep,
@@ -175,6 +229,25 @@ impl ForwardClient {
 
     pub fn org_id(&self) -> Option<&str> {
         self.org_id.as_deref()
+    }
+
+    pub fn target_region(&self) -> Option<&str> {
+        self.target_region.as_deref()
+    }
+
+    /// Return a cloned client configured with explicit `X-Fwdi-Target-Region` (`ENG-11160`).
+    pub fn with_target_region(&self, target_region: Option<&str>) -> Self {
+        let mut cloned = self.clone();
+        cloned.target_region = target_region
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        cloned
+    }
+
+    /// Return the last observed `X-Fwdi-Execution-Region` and `X-Fwdi-Residency-Mode` response headers.
+    pub fn last_residency_headers(&self) -> Option<ResidencyAuditHeaders> {
+        self.last_residency.lock().ok().and_then(|g| g.clone())
     }
 
     /// Return a cloned client configured with `X-Fwdi-Act-For-Org` and optional `X-Fwdi-Action-Request-Id`.
@@ -246,6 +319,11 @@ impl ForwardClient {
             && let Ok(val) = HeaderValue::from_str(req_id)
         {
             base_headers.insert("x-fwdi-action-request-id", val);
+        }
+        if let Some(target_region) = &self.target_region
+            && let Ok(val) = HeaderValue::from_str(target_region)
+        {
+            base_headers.insert(TARGET_REGION_HEADER, val);
         }
         if let Some(if_match) = &opts.if_match
             && let Ok(val) = HeaderValue::from_str(if_match)
@@ -342,6 +420,22 @@ impl ForwardClient {
             let resp = req.send().await?;
             let status = resp.status();
             let resp_headers = resp.headers().clone();
+            let exec_region = resp_headers
+                .get(EXECUTION_REGION_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(ToString::to_string);
+            let res_mode = resp_headers
+                .get(RESIDENCY_MODE_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(ToString::to_string);
+            if (exec_region.is_some() || res_mode.is_some())
+                && let Ok(mut guard) = self.last_residency.lock()
+            {
+                *guard = Some(ResidencyAuditHeaders {
+                    execution_region: exec_region,
+                    residency_mode: res_mode,
+                });
+            }
             let raw_body = resp.text().await?;
 
             if status.is_success() {

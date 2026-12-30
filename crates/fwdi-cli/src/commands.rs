@@ -51,6 +51,19 @@ pub struct Cli {
     #[arg(long, global = true, env = "FWDI_GRANT_ENVELOPE")]
     pub grant_envelope: Option<String>,
 
+    /// Explicit target execution region (e.g. `us-central1`, `europe-west4`, or `global`) sent as `X-Fwdi-Target-Region` (`ENG-11160`)
+    #[arg(
+        long,
+        alias = "execution-region",
+        global = true,
+        env = "FWDI_TARGET_REGION"
+    )]
+    pub target_region: Option<String>,
+
+    /// Explicit placement zone override (`global`, `us`, `eu`, `br`, `apac`) forwarded as `X-Fwdi-Target-Region` (`ENG-11160`)
+    #[arg(long, global = true, env = "FWDI_PLACEMENT_ZONE")]
+    pub placement_zone: Option<String>,
+
     #[command(subcommand)]
     pub command: Commands,
 }
