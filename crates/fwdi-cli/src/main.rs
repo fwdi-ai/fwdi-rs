@@ -1743,6 +1743,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     regions,
                     cloud,
                     objective,
+                    volumes,
                 } => {
                     let mut placement = serde_json::json!({
                         "zone": zone,
@@ -1756,6 +1757,14 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                         obj.entry("placement").or_insert(placement);
                         obj.entry("objective")
                             .or_insert_with(|| serde_json::json!(objective));
+                        if !volumes.is_empty() {
+                            let mounts: Vec<serde_json::Value> = volumes
+                                .iter()
+                                .map(|raw| platform_cmds::parse_pod_volume_mount(raw))
+                                .collect::<Result<_, _>>()?;
+                            obj.entry("volumeMounts")
+                                .or_insert_with(|| serde_json::json!(mounts));
+                        }
                     }
                     client.submit_training_job(&payload, idem_key).await?
                 }
@@ -1767,6 +1776,32 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 TrainAction::Checkpoints { job_id } => {
                     client.list_training_checkpoints(job_id).await?
                 }
+                TrainAction::Deploy {
+                    job_id,
+                    step,
+                    mode,
+                    gpu_type,
+                    adapter_name,
+                } => {
+                    let mut payload = serde_json::json!({
+                        "step": step,
+                        "mode": mode,
+                    });
+                    if let Some(gpu) = gpu_type.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    {
+                        payload["gpuType"] = serde_json::json!(gpu);
+                    }
+                    if let Some(name) = adapter_name
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        payload["adapterName"] = serde_json::json!(name);
+                    }
+                    client
+                        .deploy_training_checkpoint(job_id, &payload, idem_key)
+                        .await?
+                }
                 TrainAction::Datasets => client.list_datasets().await?,
             }
         }
@@ -1774,6 +1809,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             let client = build_client(&cli, &stored)?;
             match action {
                 EvalAction::List => client.list_evals().await?,
+                EvalAction::Get { run_id } => client.get_eval(run_id).await?,
                 EvalAction::Run {
                     env_slug,
                     model,
@@ -1784,11 +1820,16 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     baseline,
                     external_api_base_url,
                 } => {
+                    let normalized_provider = if provider == "hosted" {
+                        "forward_hosted"
+                    } else {
+                        provider.as_str()
+                    };
                     let mut payload = serde_json::json!({
                         "environmentSlug": env_slug,
                         "modelId": model,
                         "seeds": seeds,
-                        "targetProvider": provider,
+                        "targetProvider": normalized_provider,
                     });
                     if let Some(mt) = max_tasks {
                         payload["maxTasks"] = serde_json::json!(mt);
@@ -1809,14 +1850,32 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     candidate,
                     rubric,
                     mode,
+                    output_kind,
+                    choices,
+                    model,
                 } => {
-                    let payload = serde_json::json!({
+                    if output_kind == "choice" && choices.len() < 2 {
+                        return Err(ClientError::Config(
+                            "--output-kind=choice requires at least two --choice values"
+                                .to_string(),
+                        ));
+                    }
+                    let mut payload = serde_json::json!({
+                        "model": model,
                         "prompt": prompt,
                         "candidateOutput": candidate,
-                        "rubric": rubric,
                         "scorerMode": mode,
+                        "outputKind": output_kind,
                     });
-                    client.score_eval(&payload).await?
+                    if let Some(r) = rubric.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        payload["rubric"] = serde_json::json!(r);
+                    }
+                    if !choices.is_empty() {
+                        payload["choices"] = serde_json::json!(choices);
+                    }
+                    client
+                        .score_eval_with_idempotency(&payload, idem_key)
+                        .await?
                 }
                 EvalAction::Leaderboard { env_slug } => {
                     client.get_eval_leaderboard(env_slug.as_deref()).await?
