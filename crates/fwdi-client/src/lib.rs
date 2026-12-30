@@ -92,7 +92,7 @@ impl Default for ForwardClientConfig {
             auth: AuthMode::None,
             control_plane_auth: None,
             max_attempts: 3,
-            timeout: Duration::from_secs(60),
+            timeout: Duration::from_secs(180),
             sleep_hook: None,
             skip_real_sleep: false,
         }
