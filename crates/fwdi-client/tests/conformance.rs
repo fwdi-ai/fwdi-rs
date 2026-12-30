@@ -488,3 +488,63 @@ fn forward_host_allowlist_blocks_third_party_and_lookalike_hosts() {
     assert!(!is_allowed_forward_host("https://fwdi.ai.evil.com"));
     assert!(!is_allowed_forward_host("https://example.com"));
 }
+
+#[tokio::test]
+async fn two_axis_target_region_header_and_residency_audit_headers_roundtrip() {
+    use fwdi_client::{
+        EXECUTION_REGION_HEADER, RESIDENCY_MODE_HEADER, TARGET_REGION_HEADER,
+        resolve_regional_endpoints,
+    };
+
+    assert_eq!(
+        resolve_regional_endpoints("europe-west4", false),
+        Some(("https://eu.api.fwdi.ai", "https://eu.bff.fwdi.ai"))
+    );
+    assert_eq!(
+        resolve_regional_endpoints("eu-west-1", true),
+        Some(("https://eu.api.test.fwdi.ai", "https://eu.bff.test.fwdi.ai"))
+    );
+    assert_eq!(
+        resolve_regional_endpoints("us-central1", false),
+        Some(("https://us.api.fwdi.ai", "https://us.bff.fwdi.ai"))
+    );
+    assert_eq!(resolve_regional_endpoints("global", false), None);
+
+    let mut resp_headers = BTreeMap::new();
+    resp_headers.insert(
+        EXECUTION_REGION_HEADER.to_string(),
+        "us-central1".to_string(),
+    );
+    resp_headers.insert(RESIDENCY_MODE_HEADER.to_string(), "flexible".to_string());
+
+    let (api_url, api_captured) = spawn_mock_server(vec![VectorResponse {
+        status: 200,
+        headers: resp_headers,
+        body: serde_json::json!({"data": []}),
+    }])
+    .await;
+
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: api_url.clone(),
+        grid_base_url: api_url.clone(),
+        auth_url: api_url,
+        target_region: Some("us-central1".to_string()),
+        auth: AuthMode::ApiKey("fwk_eu_flex_key".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let _ = client.list_models().await.unwrap();
+    assert_eq!(
+        api_captured.lock().unwrap()[0]
+            .headers
+            .get(TARGET_REGION_HEADER)
+            .map(String::as_str),
+        Some("us-central1")
+    );
+    let audit = client
+        .last_residency_headers()
+        .expect("audit headers captured");
+    assert_eq!(audit.execution_region.as_deref(), Some("us-central1"));
+    assert_eq!(audit.residency_mode.as_deref(), Some("flexible"));
+}

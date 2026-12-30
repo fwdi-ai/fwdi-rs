@@ -46,6 +46,11 @@ pub struct ProfileEntry {
     pub auth_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_id: Option<String>,
+    /// Organization home data residency region (e.g. `europe-west4` or `us-central1`) for automatic
+    /// regional endpoint routing (`eu.api.fwdi.ai` / `us.api.fwdi.ai`; `ENG-11160`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_region: Option<String>,
+    /// Optional explicit endpoint preset persisted via `--endpoint-region`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
 }

@@ -25,13 +25,13 @@ use config::{
     mask_json_secrets, parse_labels, save_config, sha256_hex, write_private_file,
 };
 use fwdi_client::{
-    AuthMode, CliExitCode, ClientError, ClusterAuditLogsQuery, CreateBatchRequest,
+    AuthMode, CliExitCode, ClientError, ClientSurface, ClusterAuditLogsQuery, CreateBatchRequest,
     CreateDeploymentRequest, CreateFederationRuleRequest, CreateKeyRequest,
     CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DEFAULT_API_BASE_URL,
     DEFAULT_AUTH_URL, DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH, DelegateAgentRunRequest,
     EstimateAgentRunRequest, ForkSandboxRequest, ForwardClient, ForwardClientConfig, OidcProvider,
     UpdateDeploymentRequest, UpdateServiceAccountRequest, mask_secret, redact_secrets,
-    resolve_regional_endpoints,
+    resolve_endpoint_preset, resolve_regional_endpoints,
 };
 use output::{format_value, project_fields};
 use std::io::Write;
@@ -72,6 +72,9 @@ fn find_python_only_handoff(raw_args: &[String]) -> Option<String> {
                 | "--org-id"
                 | "--idempotency-key"
                 | "--grant-envelope"
+                | "--target-region"
+                | "--execution-region"
+                | "--placement-zone"
                 | "--request-timeout"
                 | "--endpoint-region"
                 | "--max-retries"
@@ -110,6 +113,9 @@ fn find_python_local_args(raw_args: &[String]) -> Option<Vec<String>> {
                 | "--org-id"
                 | "--idempotency-key"
                 | "--grant-envelope"
+                | "--target-region"
+                | "--execution-region"
+                | "--placement-zone"
                 | "--request-timeout"
                 | "--endpoint-region"
                 | "--max-retries"
@@ -168,6 +174,8 @@ fn resolve_client_inputs(
     auth_url: Option<&str>,
     org_id: Option<&str>,
     grant_envelope: Option<&str>,
+    target_region: Option<&str>,
+    placement_zone: Option<&str>,
     request_timeout: Option<u64>,
     region: Option<&str>,
     max_attempts: Option<usize>,
@@ -180,24 +188,60 @@ fn resolve_client_inputs(
         .unwrap_or_else(|| stored.active_profile.clone());
     let entry = stored.profiles.get(&pname).cloned().unwrap_or_default();
 
+    let resolved_target_region = target_region
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| {
+            placement_zone
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+        })
+        .or_else(|| env_first(&["FWDI_TARGET_REGION", "FWDI_PLACEMENT_ZONE"]));
+
     let requested_region = region
         .map(str::to_string)
         .or_else(|| env_first(&["FWDI_REGION", "FORWARD_REGION"]))
         .or_else(|| entry.region.clone());
     let regional_defaults = match requested_region.as_deref() {
-        Some(r) if !r.trim().is_empty() => Some(resolve_regional_endpoints(r)?),
+        Some(r) if !r.trim().is_empty() => Some(resolve_endpoint_preset(r)?),
         _ => None,
     };
-
     let explicit_region = region
         .filter(|s| !s.trim().is_empty())
         .map(str::to_string)
         .or_else(|| env_first(&["FWDI_REGION", "FORWARD_REGION"]));
 
-    let api_base_url = base_url
+    let explicit_api_url = base_url
         .map(str::to_string)
         .or_else(|| overrides.url.clone())
-        .or_else(|| env_first(&["FWDI_BASE_URL", "FORWARD_BASE_URL", "FORWARD_API_BASE"]))
+        .or_else(|| env_first(&["FWDI_BASE_URL", "FORWARD_BASE_URL", "FORWARD_API_BASE"]));
+    let explicit_grid_url = grid_url
+        .map(str::to_string)
+        .or_else(|| overrides.grid_url.clone())
+        .or_else(|| env_first(&["FWDI_GRID_URL", "FORWARD_GRID_URL"]));
+
+    let is_test_env = explicit_api_url
+        .as_deref()
+        .or(entry.base_url.as_deref())
+        .or(auth_url)
+        .or(entry.auth_url.as_deref())
+        .or_else(|| regional_defaults.as_ref().map(|r| r.api_base_url))
+        .is_some_and(|u| u.contains("test."));
+
+    // ENG-11160: Auto-resolve regional endpoints when explicit target region, endpoint preset, or
+    // profile home_region is set, ensuring EU/BR-EU home profiles default to eu.api.fwdi.ai / eu.bff.fwdi.ai.
+    let regional_override = resolved_target_region
+        .as_deref()
+        .and_then(|r| resolve_regional_endpoints(r, is_test_env));
+    let home_regional = entry
+        .home_region
+        .as_deref()
+        .and_then(|r| resolve_regional_endpoints(r, is_test_env));
+
+    let api_base_url = explicit_api_url
+        .or_else(|| regional_override.map(|(api, _)| api.to_string()))
         .or_else(|| {
             if explicit_region.is_some() {
                 regional_defaults
@@ -208,16 +252,15 @@ fn resolve_client_inputs(
             }
         })
         .or(entry.base_url)
+        .or_else(|| home_regional.map(|(api, _)| api.to_string()))
         .or_else(|| {
             regional_defaults
                 .as_ref()
                 .map(|r| r.api_base_url.to_string())
         })
         .unwrap_or_else(|| DEFAULT_API_BASE_URL.to_string());
-    let grid_base_url = grid_url
-        .map(str::to_string)
-        .or_else(|| overrides.grid_url.clone())
-        .or_else(|| env_first(&["FWDI_GRID_URL", "FORWARD_GRID_URL"]))
+    let grid_base_url = explicit_grid_url
+        .or_else(|| regional_override.map(|(_, grid)| grid.to_string()))
         .or_else(|| {
             if explicit_region.is_some() {
                 regional_defaults
@@ -228,6 +271,7 @@ fn resolve_client_inputs(
             }
         })
         .or(entry.grid_url)
+        .or_else(|| home_regional.map(|(_, grid)| grid.to_string()))
         .or_else(|| {
             regional_defaults
                 .as_ref()
@@ -378,6 +422,8 @@ fn resolve_client_inputs(
             org_id,
             act_for_org: overrides.act_for_org.clone(),
             grant_envelope,
+            target_region: resolved_target_region,
+            client_surface: ClientSurface::Cli,
             auth,
             control_plane_auth,
             max_attempts: resolved_max_attempts,
@@ -396,6 +442,8 @@ fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, Clien
         cli.auth_url.as_deref(),
         cli.org_id.as_deref(),
         cli.grant_envelope.as_deref(),
+        cli.target_region.as_deref(),
+        cli.placement_zone.as_deref(),
         cli.request_timeout,
         cli.endpoint_region.as_deref(),
         cli.max_retries,
@@ -661,7 +709,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     .as_deref()
                     .or(existing.region.as_deref())
                 {
-                    Some(r) if !r.trim().is_empty() => Some(resolve_regional_endpoints(r)?),
+                    Some(r) if !r.trim().is_empty() => Some(resolve_endpoint_preset(r)?),
                     _ => None,
                 };
                 let auth_url = cli
@@ -692,6 +740,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     grid_url: cli.grid_url.clone().or(existing.grid_url),
                     auth_url: Some(auth_url),
                     org_id: cli.org_id.clone().or(existing.org_id),
+                    home_region: cli.target_region.clone().or(existing.home_region),
                     region: regional
                         .as_ref()
                         .map(|r| r.canonical_region.to_string())
@@ -720,7 +769,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     .as_deref()
                     .or(existing.region.as_deref())
                 {
-                    Some(r) if !r.trim().is_empty() => Some(resolve_regional_endpoints(r)?),
+                    Some(r) if !r.trim().is_empty() => Some(resolve_endpoint_preset(r)?),
                     _ => None,
                 };
                 let auth_url = cli
@@ -756,6 +805,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     grid_url: cli.grid_url.clone().or(existing.grid_url),
                     auth_url: Some(auth_url),
                     org_id: cli.org_id.clone().or(existing.org_id),
+                    home_region: cli.target_region.clone().or(existing.home_region),
                     region: regional
                         .as_ref()
                         .map(|r| r.canonical_region.to_string())
@@ -787,7 +837,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 }
                 let resolved_region = match cli.endpoint_region.as_deref() {
                     Some(r) if !r.trim().is_empty() => {
-                        Some(resolve_regional_endpoints(r)?.canonical_region.to_string())
+                        Some(resolve_endpoint_preset(r)?.canonical_region.to_string())
                     }
                     _ => None,
                 };
@@ -804,6 +854,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                     grid_url: cli.grid_url.clone(),
                     auth_url: cli.auth_url.clone(),
                     org_id: cli.org_id.clone(),
+                    home_region: cli.target_region.clone(),
                     region: resolved_region,
                 };
                 let method = entry.auth_method_label();
@@ -2480,6 +2531,12 @@ async fn main() -> ExitCode {
             matches
                 .get_one::<String>("grant_envelope")
                 .map(String::as_str),
+            matches
+                .get_one::<String>("target_region")
+                .map(String::as_str),
+            matches
+                .get_one::<String>("placement_zone")
+                .map(String::as_str),
             matches.get_one::<u64>("request_timeout").copied(),
             matches
                 .get_one::<String>("endpoint_region")
@@ -3456,5 +3513,100 @@ mod tests {
             serde_json::json!({"sourceTag":"api","targetTag":"dns","port":53,"protocol":"udp"})
         );
         assert!(platform_cmds::parse_sandbox_network_rule("bad-rule").is_err());
+    }
+
+    #[test]
+    fn two_axis_regional_home_endpoint_and_target_region_override() {
+        let mut stored = StoredConfig::default();
+        stored.profiles.insert(
+            "eu-prod".to_string(),
+            ProfileEntry {
+                api_key: Some("axk_eu_home".to_string()),
+                home_region: Some("europe-west4".to_string()),
+                ..Default::default()
+            },
+        );
+        stored.active_profile = "eu-prod".to_string();
+
+        // 1. EU-home profile defaults directly to eu.api.fwdi.ai / eu.bff.fwdi.ai (zero US ingress!).
+        let (eu_cfg, _) = resolve_client_inputs(
+            Some("eu-prod"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &command_map::AugmentedOverrides::default(),
+            &stored,
+        )
+        .expect("resolve eu-prod");
+        assert_eq!(eu_cfg.api_base_url, "https://eu.api.fwdi.ai");
+        assert_eq!(eu_cfg.grid_base_url, "https://eu.bff.fwdi.ai");
+        assert_eq!(eu_cfg.target_region, None);
+        assert_eq!(eu_cfg.client_surface, ClientSurface::Cli);
+
+        // 2. Explicit --target-region us-central1 routes to us.api.fwdi.ai / us.bff.fwdi.ai + X-Fwdi-Target-Region!
+        let (us_override_cfg, _) = resolve_client_inputs(
+            Some("eu-prod"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("us-central1"),
+            None,
+            None,
+            None,
+            None,
+            &command_map::AugmentedOverrides::default(),
+            &stored,
+        )
+        .expect("resolve us override");
+        assert_eq!(us_override_cfg.api_base_url, "https://us.api.fwdi.ai");
+        assert_eq!(us_override_cfg.grid_base_url, "https://us.bff.fwdi.ai");
+        assert_eq!(
+            us_override_cfg.target_region.as_deref(),
+            Some("us-central1")
+        );
+
+        // 3. Explicit --placement-zone global keeps EU home ingress while forwarding X-Fwdi-Target-Region: global!
+        let (global_cfg, _) = resolve_client_inputs(
+            Some("eu-prod"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("global"),
+            None,
+            None,
+            None,
+            &command_map::AugmentedOverrides::default(),
+            &stored,
+        )
+        .expect("resolve global placement zone");
+        assert_eq!(global_cfg.api_base_url, "https://eu.api.fwdi.ai");
+        assert_eq!(global_cfg.target_region.as_deref(), Some("global"));
+
+        // 4. Global CLI flags parse cleanly alongside subcommands that also have local --region.
+        let parsed = Cli::try_parse_from([
+            "fwdi",
+            "--target-region",
+            "us-central1",
+            "pods",
+            "create",
+            "--image",
+            "alpine:3.20",
+            "--region",
+            "us-central1",
+        ])
+        .expect("parse --target-region with subcommand --region");
+        assert_eq!(parsed.target_region.as_deref(), Some("us-central1"));
     }
 }
