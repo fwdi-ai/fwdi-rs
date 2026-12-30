@@ -109,7 +109,7 @@ impl ForwardApiError {
     pub fn cli_exit_code(&self) -> CliExitCode {
         match self.status_code {
             401 => CliExitCode::Auth,
-            403 => CliExitCode::Entitlement,
+            403 | 421 => CliExitCode::Entitlement,
             404 => CliExitCode::NotFound,
             409 | 412 => {
                 if matches!(
@@ -228,6 +228,7 @@ impl ForwardApiError {
                 404 => "NOT_FOUND",
                 409 => "CONFLICT",
                 412 => "PRECONDITION_FAILED",
+                421 => "RESIDENCY_MISDIRECTED",
                 429 => "RATE_LIMITED",
                 503 => "SERVICE_UNAVAILABLE",
                 500..=599 => "INTERNAL_ERROR",
@@ -237,11 +238,17 @@ impl ForwardApiError {
         }
         if message.is_empty() {
             let trimmed = raw_body.trim();
-            message = if trimmed.is_empty() {
+            message = if status_code == 421 && trimmed.is_empty() {
+                "Organization Strict Home-Region Lock rejected cross-region execution. Route to your home regional endpoint (e.g. --endpoint-region eu) or enable cross-region opt-in in organization residency settings.".to_string()
+            } else if trimmed.is_empty() {
                 format!("HTTP {status_code}")
             } else {
                 trimmed.chars().take(300).collect()
             };
+        } else if status_code == 421 && !message.to_ascii_lowercase().contains("home") {
+            message = format!(
+                "{message} (Remediation: target your organization's home region via --endpoint-region / --target-region, or update Organization Residency settings.)"
+            );
         }
 
         Self {

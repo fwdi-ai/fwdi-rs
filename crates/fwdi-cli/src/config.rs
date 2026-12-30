@@ -50,6 +50,9 @@ pub struct ProfileEntry {
     /// regional endpoint routing (`eu.api.fwdi.ai` / `us.api.fwdi.ai`; `ENG-11160`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_region: Option<String>,
+    /// Optional explicit endpoint preset persisted via `--endpoint-region`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 impl ProfileEntry {
