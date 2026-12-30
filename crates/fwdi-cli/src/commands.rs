@@ -51,6 +51,10 @@ pub struct Cli {
     #[arg(long, global = true, env = "FWDI_GRANT_ENVELOPE")]
     pub grant_envelope: Option<String>,
 
+    /// HTTP request timeout in seconds (default: 180)
+    #[arg(long, global = true, env = "FWDI_TIMEOUT")]
+    pub request_timeout: Option<u64>,
+
     #[command(subcommand)]
     pub command: Commands,
 }

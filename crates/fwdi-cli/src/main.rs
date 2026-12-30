@@ -159,6 +159,7 @@ fn resolve_client_inputs(
     auth_url: Option<&str>,
     org_id: Option<&str>,
     grant_envelope: Option<&str>,
+    request_timeout: Option<u64>,
     overrides: &command_map::AugmentedOverrides,
     stored: &StoredConfig,
 ) -> (ForwardClientConfig, Option<String>) {
@@ -286,6 +287,13 @@ fn resolve_client_inputs(
         .map(str::to_string)
         .or_else(|| env_first(&["FWDI_GRANT_ENVELOPE", "FORWARD_GRANT_ENVELOPE"]));
 
+    let timeout_secs = request_timeout
+        .or_else(|| {
+            env_first(&["FWDI_TIMEOUT", "FORWARD_TIMEOUT"]).and_then(|v| v.parse::<u64>().ok())
+        })
+        .map(|s| s.clamp(1, 600))
+        .unwrap_or(180);
+
     (
         ForwardClientConfig {
             api_base_url,
@@ -296,6 +304,7 @@ fn resolve_client_inputs(
             grant_envelope,
             auth,
             control_plane_auth,
+            timeout: std::time::Duration::from_secs(timeout_secs),
             ..Default::default()
         },
         resolved_bearer,
@@ -310,6 +319,7 @@ fn build_client(cli: &Cli, stored: &StoredConfig) -> Result<ForwardClient, Clien
         cli.auth_url.as_deref(),
         cli.org_id.as_deref(),
         cli.grant_envelope.as_deref(),
+        cli.request_timeout,
         &command_map::AugmentedOverrides::default(),
         stored,
     );
@@ -2280,6 +2290,7 @@ async fn main() -> ExitCode {
             matches
                 .get_one::<String>("grant_envelope")
                 .map(String::as_str),
+            matches.get_one::<u64>("request_timeout").copied(),
             &overrides,
             &stored,
         );
