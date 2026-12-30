@@ -449,6 +449,7 @@ impl ForwardClient {
             action_request_id: None,
             grant_envelope: None,
             target_region: self.target_region.clone(),
+            client_surface: crate::ClientSurface::Sdk,
             auth: AuthMode::ApiKey(new_secret.clone()),
             control_plane_auth: None,
             max_attempts: 1,

@@ -64,6 +64,18 @@ pub struct Cli {
     #[arg(long, global = true, env = "FWDI_PLACEMENT_ZONE")]
     pub placement_zone: Option<String>,
 
+    /// HTTP request timeout in seconds (default: 180)
+    #[arg(long, global = true, env = "FWDI_TIMEOUT")]
+    pub request_timeout: Option<u64>,
+
+    /// Data residency endpoint preset (us, eu, br, apac, us-central1, europe-west4, us-test, eu-test)
+    #[arg(long, global = true, env = "FWDI_REGION")]
+    pub endpoint_region: Option<String>,
+
+    /// Maximum retry attempts for idempotent/transient requests (default: 3, range: 1..=10)
+    #[arg(long, global = true, env = "FWDI_MAX_RETRIES")]
+    pub max_retries: Option<usize>,
+
     #[command(subcommand)]
     pub command: Commands,
 }
