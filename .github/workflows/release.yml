@@ -362,7 +362,7 @@ jobs:
             --output Formula/fwdi.rb
           ruby -c Formula/fwdi.rb
           git config user.name "fwdi-release-bot"
-          git config user.email "engineering@forwardintelligence.ai"
+          git config user.email "engineering@fwdi.ai"
           if ! git diff --quiet Formula/fwdi.rb; then
             git add Formula/fwdi.rb
             git commit -m "chore(formula): bump fwdi to ${RELEASE_TAG}"
