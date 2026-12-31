@@ -13,16 +13,18 @@ pub use fwdi_client::{
     AuthMode, ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream,
     ChatDeltaMessage, CliExitCode, ClientError, ClusterAuditLogsQuery, CreateBatchRequest,
     CreateDeploymentRequest, CreateFederationRuleRequest, CreateKeyRequest,
-    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DEFAULT_API_BASE_URL,
-    DEFAULT_AUTH_URL, DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH, DelegateAgentRunRequest,
-    DeploymentListResponse, DeploymentRecord, DynamicClientRegistrationResponse,
-    EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ForkSandboxRequest,
-    ForwardApiError, ForwardClient, ForwardClientConfig, OAuthTokenResponse, OidcProvider,
-    PkcePair, RequestOptions, RotateKeyResult, SseEvent, SseParser, UpdateDeploymentRequest,
-    UpdateServiceAccountRequest, build_localhost_redirect_uri, build_oauth_authorize_url,
-    compute_pkce_s256_challenge, exchange_oauth_authorization_code, generate_oauth_state,
-    generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client, validate_cidr,
-    validate_cidr_allowlist, validate_compute_pod_create_allowlists,
+    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, CreateVolumeRequest,
+    DEFAULT_API_BASE_URL, DEFAULT_AUTH_URL, DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH,
+    DelegateAgentRunRequest, DeploymentListResponse, DeploymentRecord,
+    DynamicClientRegistrationResponse, EndpointProbeReport, EndpointProbeResult,
+    EstimateAgentRunRequest, ForkSandboxRequest, ForwardApiError, ForwardClient,
+    ForwardClientConfig, KvOffloadTier, ModelStorageSpec, OAuthTokenResponse, OidcProvider,
+    PkcePair, RequestOptions, RotateKeyResult, SseEvent, SseParser, TrainingVolumeRecord,
+    UpdateDeploymentRequest, UpdateServiceAccountRequest, VolumeStorageTier,
+    VolumeStorageTierGroup, WeightCacheTier, build_localhost_redirect_uri,
+    build_oauth_authorize_url, compute_pkce_s256_challenge, exchange_oauth_authorization_code,
+    generate_oauth_state, generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client,
+    validate_cidr, validate_cidr_allowlist, validate_compute_pod_create_allowlists,
     validate_compute_pod_tunnel_allowlists,
 };
 use serde::Deserialize;
@@ -66,5 +68,29 @@ mod tests {
         for invalid in [json!({}), json!({"data": [{}]})] {
             assert!(serde_json::from_value::<Catalog>(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn facade_reexports_deployment_and_volume_storage_types() {
+        let storage = ModelStorageSpec {
+            weight_cache_tier: WeightCacheTier::Performance,
+            kv_offload_tier: KvOffloadTier::Extreme,
+            lora_adapter_ref: None,
+            cmek_key_uri: None,
+        };
+        assert_eq!(storage.weight_cache_tier.as_str(), "performance");
+        assert_eq!(storage.kv_offload_tier.as_str(), "extreme");
+
+        let vol = CreateVolumeRequest {
+            name: "datasets".to_string(),
+            size_gib: Some(250),
+            storage_tier_group: Some(VolumeStorageTierGroup::Standard),
+            storage_tier: Some(VolumeStorageTier::RegionalObjectRwx),
+            ..Default::default()
+        };
+        assert_eq!(
+            vol.storage_tier.unwrap().tier_group(),
+            VolumeStorageTierGroup::Standard
+        );
     }
 }
