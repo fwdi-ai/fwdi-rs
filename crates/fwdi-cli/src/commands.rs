@@ -1373,9 +1373,12 @@ pub enum VolumesAction {
         name: String,
         #[arg(long)]
         size_gib: u64,
-        /// Storage tier: regional_hns_lake (default) or zonal_rapid
-        #[arg(long, default_value = "regional_hns_lake", value_parser = ["regional_hns_lake", "zonal_rapid"])]
-        tier: String,
+        /// Vendor-neutral storage tier group: standard, performance, or extreme
+        #[arg(long = "tier-group", alias = "storage-tier-group", value_parser = ["standard", "performance", "extreme"])]
+        tier_group: Option<String>,
+        /// Storage tier: regional_hns_lake, regional_object_rwx, block_rwo, zonal_rapid, or shared_fast_posix
+        #[arg(long, value_parser = ["regional_hns_lake", "regional_object_rwx", "block_rwo", "zonal_rapid", "shared_fast_posix"])]
+        tier: Option<String>,
     },
     Delete {
         volume_id: String,

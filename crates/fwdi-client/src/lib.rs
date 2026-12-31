@@ -14,7 +14,8 @@ pub use auth::{
 };
 pub use error::{
     CliExitCode, ClientError, CreateDeploymentRequest, DeploymentListResponse, DeploymentRecord,
-    ForwardApiError, UpdateDeploymentRequest, mask_secret, redact_secrets,
+    ForwardApiError, KvOffloadTier, ModelStorageSpec, UpdateDeploymentRequest, WeightCacheTier,
+    mask_secret, redact_secrets,
 };
 pub use generated::catalog::{
     CONTRACT_SHA256, CONTRACT_VERSION, OPERATIONS as CONTRACT_OPERATIONS, OperationMeta,
@@ -23,9 +24,10 @@ pub use generated::catalog::{
 pub use generated::types::{HostTarget, SCHEMA_COUNT, TypedEnvelope};
 pub use resources::{
     ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest, CreateKeyRequest,
-    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DelegateAgentRunRequest,
-    EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ForkSandboxRequest,
-    RotateKeyResult, UpdateServiceAccountRequest, validate_cidr, validate_cidr_allowlist,
+    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, CreateVolumeRequest,
+    DelegateAgentRunRequest, EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest,
+    ForkSandboxRequest, RotateKeyResult, TrainingVolumeRecord, UpdateServiceAccountRequest,
+    VolumeStorageTier, VolumeStorageTierGroup, validate_cidr, validate_cidr_allowlist,
     validate_compute_pod_create_allowlists, validate_compute_pod_tunnel_allowlists,
 };
 pub use streaming::{
