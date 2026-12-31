@@ -219,3 +219,238 @@ pub struct EndpointProbeReport {
     pub all_reachable: bool,
     pub probes: Vec<EndpointProbeResult>,
 }
+
+/// Vendor-neutral 3-tier storage group for persistent training and workspace volumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeStorageTierGroup {
+    #[default]
+    Standard,
+    Performance,
+    Extreme,
+}
+
+impl VolumeStorageTierGroup {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Performance => "performance",
+            Self::Extreme => "extreme",
+        }
+    }
+}
+
+impl std::fmt::Display for VolumeStorageTierGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Canonical persistent volume storage tier values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeStorageTier {
+    #[default]
+    RegionalHnsLake,
+    ZonalRapid,
+    RegionalObjectRwx,
+    BlockRwo,
+    SharedFastPosix,
+}
+
+impl VolumeStorageTier {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::RegionalHnsLake => "regional_hns_lake",
+            Self::ZonalRapid => "zonal_rapid",
+            Self::RegionalObjectRwx => "regional_object_rwx",
+            Self::BlockRwo => "block_rwo",
+            Self::SharedFastPosix => "shared_fast_posix",
+        }
+    }
+
+    /// Return the vendor-neutral 3-tier group corresponding to this canonical storage tier.
+    pub const fn tier_group(self) -> VolumeStorageTierGroup {
+        match self {
+            Self::RegionalHnsLake | Self::RegionalObjectRwx => VolumeStorageTierGroup::Standard,
+            Self::BlockRwo | Self::ZonalRapid => VolumeStorageTierGroup::Performance,
+            Self::SharedFastPosix => VolumeStorageTierGroup::Extreme,
+        }
+    }
+}
+
+impl std::fmt::Display for VolumeStorageTier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Request body for creating a persistent training or workspace volume (`POST /v1/volumes`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateVolumeRequest {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_gib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_tier_group: Option<VolumeStorageTierGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_tier: Option<VolumeStorageTier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_family: Option<String>,
+}
+
+/// Persistent training or workspace volume record returned by `GET/POST /v1/volumes`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingVolumeRecord {
+    pub id: String,
+    #[serde(default)]
+    pub tenant_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub size_gib: u64,
+    #[serde(default)]
+    pub used_gib: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_tier_group: Option<VolumeStorageTierGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_tier: Option<VolumeStorageTier>,
+    #[serde(default)]
+    pub region: String,
+    #[serde(default)]
+    pub monthly_rate_usd_per_gib: f64,
+    #[serde(default)]
+    pub fixed_floor_usd: f64,
+    #[serde(default)]
+    pub kms_dsse_signed: bool,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+#[cfg(test)]
+mod volume_storage_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn volume_storage_tier_groups_and_canonical_tiers_round_trip() {
+        for (raw, expected) in [
+            ("standard", VolumeStorageTierGroup::Standard),
+            ("performance", VolumeStorageTierGroup::Performance),
+            ("extreme", VolumeStorageTierGroup::Extreme),
+        ] {
+            let parsed: VolumeStorageTierGroup = serde_json::from_value(json!(raw)).unwrap();
+            assert_eq!(parsed, expected);
+            assert_eq!(parsed.to_string(), raw);
+            assert_eq!(serde_json::to_value(parsed).unwrap(), json!(raw));
+        }
+
+        for (raw, expected, expected_group) in [
+            (
+                "block_rwo",
+                VolumeStorageTier::BlockRwo,
+                VolumeStorageTierGroup::Performance,
+            ),
+            (
+                "shared_fast_posix",
+                VolumeStorageTier::SharedFastPosix,
+                VolumeStorageTierGroup::Extreme,
+            ),
+            (
+                "regional_object_rwx",
+                VolumeStorageTier::RegionalObjectRwx,
+                VolumeStorageTierGroup::Standard,
+            ),
+            (
+                "regional_hns_lake",
+                VolumeStorageTier::RegionalHnsLake,
+                VolumeStorageTierGroup::Standard,
+            ),
+            (
+                "zonal_rapid",
+                VolumeStorageTier::ZonalRapid,
+                VolumeStorageTierGroup::Performance,
+            ),
+        ] {
+            let parsed: VolumeStorageTier = serde_json::from_value(json!(raw)).unwrap();
+            assert_eq!(parsed, expected);
+            assert_eq!(parsed.tier_group(), expected_group);
+            assert_eq!(parsed.to_string(), raw);
+            assert_eq!(serde_json::to_value(parsed).unwrap(), json!(raw));
+        }
+
+        assert!(serde_json::from_value::<VolumeStorageTierGroup>(json!("invalid")).is_err());
+        assert!(serde_json::from_value::<VolumeStorageTier>(json!("invalid")).is_err());
+    }
+
+    #[test]
+    fn create_volume_request_and_training_volume_record_round_trip() {
+        let req = CreateVolumeRequest {
+            name: "checkpoints".to_string(),
+            size_gib: Some(500),
+            storage_tier_group: Some(VolumeStorageTierGroup::Extreme),
+            storage_tier: Some(VolumeStorageTier::SharedFastPosix),
+            region: Some("us-central1".to_string()),
+            gpu_family: None,
+        };
+        let req_json = serde_json::to_value(&req).unwrap();
+        assert_eq!(req_json["storageTierGroup"], "extreme");
+        assert_eq!(req_json["storageTier"], "shared_fast_posix");
+        assert!(req_json.get("gpuFamily").is_none());
+        let decoded_req: CreateVolumeRequest = serde_json::from_value(req_json).unwrap();
+        assert_eq!(decoded_req, req);
+
+        let record_payload = json!({
+            "id": "vol_123",
+            "tenantId": "org_1",
+            "name": "checkpoints",
+            "sizeGib": 500,
+            "usedGib": 12.5,
+            "storageTierGroup": "performance",
+            "storageTier": "block_rwo",
+            "region": "us-central1",
+            "monthlyRateUsdPerGib": 0.15,
+            "fixedFloorUsd": 0.0,
+            "kmsDsseSigned": true,
+            "status": "ready",
+            "createdAt": "2026-12-30T00:00:00Z"
+        });
+        let rec: TrainingVolumeRecord = serde_json::from_value(record_payload).unwrap();
+        assert_eq!(
+            rec.storage_tier_group,
+            Some(VolumeStorageTierGroup::Performance)
+        );
+        assert_eq!(rec.storage_tier, Some(VolumeStorageTier::BlockRwo));
+        assert!(!rec.extra.contains_key("storageTierGroup"));
+        assert!(!rec.extra.contains_key("storageTier"));
+
+        let rec_rt: TrainingVolumeRecord =
+            serde_json::from_str(&serde_json::to_string(&rec).unwrap()).unwrap();
+        assert_eq!(rec_rt, rec);
+
+        // Deserializes cleanly when legacy storageTier is null and only storageTierGroup is set
+        let group_only: TrainingVolumeRecord = serde_json::from_value(json!({
+            "id": "vol_456",
+            "tenantId": "org_1",
+            "name": "lake",
+            "sizeGib": 200,
+            "storageTierGroup": "standard",
+            "storageTier": null,
+            "createdAt": "2026-12-30T00:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(
+            group_only.storage_tier_group,
+            Some(VolumeStorageTierGroup::Standard)
+        );
+        assert_eq!(group_only.storage_tier, None);
+    }
+}

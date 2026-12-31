@@ -2081,13 +2081,21 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
                 VolumesAction::Create {
                     name,
                     size_gib,
+                    tier_group,
                     tier,
                 } => {
-                    let payload = serde_json::json!({
+                    let mut payload = serde_json::json!({
                         "name": name,
                         "sizeGib": size_gib,
-                        "storageTier": tier,
                     });
+                    if let Some(group) = tier_group {
+                        payload["storageTierGroup"] = serde_json::json!(group);
+                    }
+                    if let Some(st) = tier {
+                        payload["storageTier"] = serde_json::json!(st);
+                    } else if tier_group.is_none() {
+                        payload["storageTier"] = serde_json::json!("regional_hns_lake");
+                    }
                     client.create_volume(&payload).await?
                 }
                 VolumesAction::Delete { volume_id } => client.delete_volume(volume_id).await?,
@@ -2883,6 +2891,50 @@ mod tests {
                 "vol1",
                 "--size-gib",
                 "100",
+            ],
+            &[
+                "fwdi",
+                "volumes",
+                "create",
+                "--name",
+                "vol2",
+                "--size-gib",
+                "200",
+                "--tier-group",
+                "extreme",
+            ],
+            &[
+                "fwdi",
+                "volumes",
+                "create",
+                "--name",
+                "vol3",
+                "--size-gib",
+                "200",
+                "--tier",
+                "shared_fast_posix",
+            ],
+            &[
+                "fwdi",
+                "volumes",
+                "create",
+                "--name",
+                "vol4",
+                "--size-gib",
+                "200",
+                "--tier",
+                "block_rwo",
+            ],
+            &[
+                "fwdi",
+                "volumes",
+                "create",
+                "--name",
+                "vol5",
+                "--size-gib",
+                "200",
+                "--tier",
+                "regional_object_rwx",
             ],
             &["fwdi", "volumes", "delete", "vol_1"],
             &["fwdi", "compute", "skus"],

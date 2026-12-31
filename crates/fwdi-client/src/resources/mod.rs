@@ -7,9 +7,10 @@ pub mod types;
 
 pub use types::{
     ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest, CreateKeyRequest,
-    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, DelegateAgentRunRequest,
-    EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ForkSandboxRequest,
-    RotateKeyResult, UpdateServiceAccountRequest,
+    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, CreateVolumeRequest,
+    DelegateAgentRunRequest, EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest,
+    ForkSandboxRequest, RotateKeyResult, TrainingVolumeRecord, UpdateServiceAccountRequest,
+    VolumeStorageTier, VolumeStorageTierGroup,
 };
 
 use crate::error::ClientError;

@@ -1,8 +1,10 @@
 use fwdi_client::{
-    AuthMode, ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest,
-    CreateKeyRequest, CreateServiceAccountCredentialRequest, CreateServiceAccountRequest,
-    DelegateAgentRunRequest, EstimateAgentRunRequest, ForkSandboxRequest, ForwardClient,
-    ForwardClientConfig, SseEvent, SseParser, UpdateServiceAccountRequest,
+    AuthMode, ClusterAuditLogsQuery, CreateBatchRequest, CreateDeploymentRequest,
+    CreateFederationRuleRequest, CreateKeyRequest, CreateServiceAccountCredentialRequest,
+    CreateServiceAccountRequest, CreateVolumeRequest, DelegateAgentRunRequest,
+    EstimateAgentRunRequest, ForkSandboxRequest, ForwardClient, ForwardClientConfig, KvOffloadTier,
+    ModelStorageSpec, SseEvent, SseParser, TrainingVolumeRecord, UpdateDeploymentRequest,
+    UpdateServiceAccountRequest, VolumeStorageTier, VolumeStorageTierGroup, WeightCacheTier,
     build_localhost_redirect_uri, build_oauth_authorize_url, compute_pkce_s256_challenge,
     exchange_oauth_authorization_code, generate_oauth_state, generate_pkce_s256,
     register_oauth_client, validate_cidr, validate_cidr_allowlist,
@@ -1325,4 +1327,185 @@ async fn compute_pods_sandbox_parity_and_serverless_messages_enforce_wire_contra
         .unwrap();
     assert_eq!(created_net["target"], "/v1/sandboxes/networks");
     assert!(created_net["idempotencyKey"].is_string());
+}
+
+#[tokio::test]
+async fn deployment_and_volume_storage_specs_round_trip_over_http() {
+    let long_cmek_uri = "kms://tenants/org-prod-01/locations/us-central1/keyRings/inference-model-weights-keyring-primary/cryptoKeys/deployment-cmek-key-v1/cryptoKeyVersions/42";
+    assert!(long_cmek_uri.len() > 128);
+    let lora_ref =
+        "org/domain-lora@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    let (base_url, calls) = spawn_router_server(Arc::new(move |call| {
+        let path = call.target.split('?').next().unwrap_or(&call.target);
+        let req_json: serde_json::Value = if call.body.is_empty() {
+            json!({})
+        } else {
+            serde_json::from_slice(&call.body).unwrap()
+        };
+        match (call.method.as_str(), path) {
+            ("POST", "/v1/deployments") => {
+                let resp = json!({
+                    "id": "dep_storage_1",
+                    "tenantId": "org_1",
+                    "name": req_json["name"],
+                    "modelId": req_json["modelId"],
+                    "tier": req_json["tier"],
+                    "status": "running",
+                    "gpuCount": req_json["gpuCount"],
+                    "tensorParallelSize": req_json["tensorParallelSize"],
+                    "maxModelLen": req_json["maxModelLen"],
+                    "minReplicas": req_json["minReplicas"],
+                    "maxReplicas": req_json["maxReplicas"],
+                    "storage": req_json["storage"],
+                    "alias": "dep-storage-1",
+                    "desiredGeneration": 1,
+                    "createdAt": "2026-12-30T00:00:00Z",
+                    "updatedAt": "2026-12-30T00:00:00Z",
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("PATCH", "/v1/deployments/dep_storage_1") => {
+                let resp = json!({
+                    "id": "dep_storage_1",
+                    "tenantId": "org_1",
+                    "name": "storage-dep",
+                    "modelId": "open/qwen3.8-flash",
+                    "tier": "dedicated",
+                    "status": "running",
+                    "gpuCount": 4,
+                    "tensorParallelSize": 4,
+                    "maxModelLen": req_json["maxModelLen"],
+                    "minReplicas": req_json["minReplicas"],
+                    "maxReplicas": req_json["maxReplicas"],
+                    "storage": req_json["storage"],
+                    "alias": "dep-storage-1",
+                    "desiredGeneration": 2,
+                    "createdAt": "2026-12-30T00:00:00Z",
+                    "updatedAt": "2026-12-30T00:05:00Z",
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            ("POST", "/v1/volumes") => {
+                let resp = json!({
+                    "id": "vol_storage_1",
+                    "tenantId": "org_1",
+                    "name": req_json["name"],
+                    "sizeGib": req_json["sizeGib"],
+                    "storageTierGroup": req_json["storageTierGroup"],
+                    "storageTier": req_json["storageTier"],
+                    "region": "us-central1",
+                    "monthlyRateUsdPerGib": 0.30,
+                    "status": "ready",
+                    "createdAt": "2026-12-30T00:00:00Z",
+                });
+                (
+                    200,
+                    "application/json",
+                    vec![],
+                    serde_json::to_vec(&resp).unwrap(),
+                )
+            }
+            _ => (200, "application/json", vec![], b"{}".to_vec()),
+        }
+    }))
+    .await;
+
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: base_url.clone(),
+        grid_base_url: base_url.clone(),
+        auth_url: base_url,
+        auth: AuthMode::ApiKey("fwk_test_storage_12345678".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let storage = ModelStorageSpec {
+        weight_cache_tier: WeightCacheTier::Extreme,
+        kv_offload_tier: KvOffloadTier::Extreme,
+        lora_adapter_ref: Some(lora_ref.to_string()),
+        cmek_key_uri: Some(long_cmek_uri.to_string()),
+    };
+
+    let created = client
+        .create_deployment(
+            &CreateDeploymentRequest {
+                name: "storage-dep".to_string(),
+                model_id: "open/qwen3.8-flash".to_string(),
+                tier: "dedicated".to_string(),
+                gpu_count: Some(4),
+                tensor_parallel_size: Some(4),
+                max_model_len: Some(65536),
+                min_replicas: Some(1),
+                max_replicas: Some(6),
+                storage: Some(storage.clone()),
+                ..Default::default()
+            },
+            Some("idem-dep-storage-1".to_string()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.max_model_len, Some(65536));
+    assert_eq!(created.min_replicas, Some(1));
+    assert_eq!(created.max_replicas, Some(6));
+    assert_eq!(created.storage, Some(storage));
+
+    let updated_storage = ModelStorageSpec {
+        weight_cache_tier: WeightCacheTier::Performance,
+        kv_offload_tier: KvOffloadTier::None,
+        lora_adapter_ref: Some(lora_ref.to_string()),
+        cmek_key_uri: None,
+    };
+    let updated = client
+        .update_deployment(
+            "dep_storage_1",
+            &UpdateDeploymentRequest {
+                max_model_len: Some(131072),
+                min_replicas: Some(2),
+                max_replicas: Some(10),
+                storage: Some(updated_storage.clone()),
+                ..Default::default()
+            },
+            Some("\"etag-1\"".to_string()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.max_model_len, Some(131072));
+    assert_eq!(updated.min_replicas, Some(2));
+    assert_eq!(updated.max_replicas, Some(10));
+    assert_eq!(updated.storage, Some(updated_storage));
+
+    let vol_req = CreateVolumeRequest {
+        name: "fast-checkpoints".to_string(),
+        size_gib: Some(1024),
+        storage_tier_group: Some(VolumeStorageTierGroup::Extreme),
+        storage_tier: Some(VolumeStorageTier::SharedFastPosix),
+        region: Some("us-central1".to_string()),
+        gpu_family: None,
+    };
+    let vol_raw = client
+        .create_volume(&serde_json::to_value(&vol_req).unwrap())
+        .await
+        .unwrap();
+    let vol_rec: TrainingVolumeRecord = serde_json::from_value(vol_raw).unwrap();
+    assert_eq!(
+        vol_rec.storage_tier_group,
+        Some(VolumeStorageTierGroup::Extreme)
+    );
+    assert_eq!(
+        vol_rec.storage_tier,
+        Some(VolumeStorageTier::SharedFastPosix)
+    );
+
+    assert_eq!(calls.lock().unwrap().len(), 3);
 }
