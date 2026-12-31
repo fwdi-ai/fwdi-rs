@@ -9,9 +9,9 @@ export FWDI_GRID_URL=https://bff.test.fwdi.ai
 export FWDI_AUTH_URL="${FWDI_TEST_AUTH_URL:-https://auth.test.fwdi.ai}"
 case "$FWDI_AUTH_URL" in
   https://auth.test.fwdi.ai|https://auth.test.forlex.ai) ;;
-  *) echo 'Only TEST issuers are allowed' >&2; exit 1 ;;
+  *) echo 'Only canonical TEST issuer (https://auth.test.fwdi.ai) or its legacy migration alias is allowed' >&2; exit 1 ;;
 esac
-unset FWDI_CLIENT_SECRET FWDI_API_KEY FWDI_ORG_ID FWDI_PROFILE
+unset FWDI_CLIENT_SECRET FWDI_API_KEY FORWARD_API_KEY FORLEX_API_KEY FWDI_ORG_ID FWDI_PROFILE
 export FWDI_CLIENT_ID="$FWDI_TEST_CLIENT_ID"
 umask 077
 scratch=$(mktemp -d)
