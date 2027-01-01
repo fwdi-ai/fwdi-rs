@@ -1509,3 +1509,200 @@ async fn deployment_and_volume_storage_specs_round_trip_over_http() {
 
     assert_eq!(calls.lock().unwrap().len(), 3);
 }
+
+#[tokio::test]
+async fn elastic_yield_scheduled_windows_and_kill_switch_wire_contracts() {
+    let responder: MockResponder =
+        Arc::new(|call| match (call.method.as_str(), call.target.as_str()) {
+            ("GET", "/v1/exchange/elastic-yield/clusters/clu_p0a_1/windows") => (
+                200,
+                "application/json",
+                vec![],
+                serde_json::to_vec(&json!({
+                    "windows": [{
+                        "windowId": "win_01",
+                        "clusterId": "clu_p0a_1",
+                        "tenantId": "org_owner_1",
+                        "clusterTier": "p0a_dedicated",
+                        "startAt": "2026-12-31T22:00:00Z",
+                        "endAt": "2027-01-01T06:00:00Z",
+                        "preReturnDrainAt": "2027-01-01T05:00:00Z",
+                        "gpuCount": 8,
+                        "skuId": "b200",
+                        "status": "scheduled",
+                        "createdAt": "2026-12-31T18:00:00Z",
+                        "updatedAt": "2026-12-31T18:00:00Z"
+                    }]
+                }))
+                .unwrap(),
+            ),
+            ("POST", "/v1/exchange/elastic-yield/clusters/clu_p0a_1/windows") => (
+                200,
+                "application/json",
+                vec![],
+                serde_json::to_vec(&json!({
+                    "windowId": "win_02",
+                    "clusterId": "clu_p0a_1",
+                    "tenantId": "org_owner_1",
+                    "clusterTier": "p0a_dedicated",
+                    "startAt": "2026-12-31T22:00:00Z",
+                    "endAt": "2027-01-01T06:00:00Z",
+                    "preReturnDrainAt": "2027-01-01T05:00:00Z",
+                    "gpuCount": 16,
+                    "skuId": "b200",
+                    "status": "scheduled",
+                    "createdAt": "2026-12-31T18:05:00Z",
+                    "updatedAt": "2026-12-31T18:05:00Z"
+                }))
+                .unwrap(),
+            ),
+            ("DELETE", "/v1/exchange/elastic-yield/clusters/clu_p0a_1/windows/win_02") => (
+                200,
+                "application/json",
+                vec![],
+                serde_json::to_vec(&json!({
+                    "windowId": "win_02",
+                    "clusterId": "clu_p0a_1",
+                    "status": "cancelled"
+                }))
+                .unwrap(),
+            ),
+            ("POST", "/v1/exchange/elastic-yield/clusters/clu_p0a_1/kill-switch") => (
+                200,
+                "application/json",
+                vec![],
+                serde_json::to_vec(&json!({
+                    "clusterId": "clu_p0a_1",
+                    "tenantId": "org_owner_1",
+                    "elasticYieldDisabled": true,
+                    "lendingLimitSetTo": 0,
+                    "cancelledWindowIds": ["win_01"],
+                    "killSwitchActivatedAt": "2026-12-31T18:10:00Z"
+                }))
+                .unwrap(),
+            ),
+            _ => (
+                404,
+                "application/json",
+                vec![],
+                serde_json::to_vec(
+                    &json!({"error": {"code": "NOT_FOUND", "message": "unexpected"}}),
+                )
+                .unwrap(),
+            ),
+        });
+
+    let (grid_url, calls) = spawn_router_server(responder).await;
+    let client = ForwardClient::new(ForwardClientConfig {
+        api_base_url: "http://127.0.0.1:9".to_string(),
+        grid_base_url: grid_url.clone(),
+        auth_url: grid_url,
+        auth: AuthMode::ApiKey("fwk_yield_sdk_test".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let listed = client
+        .list_elastic_yield_scheduled_windows("clu_p0a_1")
+        .await
+        .unwrap();
+    assert_eq!(listed["windows"][0]["windowId"], "win_01");
+
+    let create_payload = json!({
+        "startAt": "2026-12-31T22:00:00Z",
+        "endAt": "2027-01-01T06:00:00Z",
+        "gpuCount": 16,
+        "skuId": "b200"
+    });
+    let created = client
+        .create_elastic_yield_scheduled_window("clu_p0a_1", &create_payload, Some("idem-win-sdk-1"))
+        .await
+        .unwrap();
+    assert_eq!(created["windowId"], "win_02");
+
+    let cancelled = client
+        .cancel_elastic_yield_scheduled_window("clu_p0a_1", "win_02")
+        .await
+        .unwrap();
+    assert_eq!(cancelled["status"], "cancelled");
+
+    let ks_empty = client
+        .trigger_elastic_yield_cluster_kill_switch("clu_p0a_1", None, Some("idem-ks-sdk-1"))
+        .await
+        .unwrap();
+    assert_eq!(ks_empty["elasticYieldDisabled"], true);
+
+    let ks_reason = client
+        .trigger_elastic_yield_cluster_kill_switch(
+            "clu_p0a_1",
+            Some(&json!({"reason": "owner job priority"})),
+            Some("idem-ks-sdk-2"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ks_reason["lendingLimitSetTo"], 0);
+
+    // Path traversal segments must fail closed without touching the network.
+    assert!(
+        client
+            .list_elastic_yield_scheduled_windows("../escape")
+            .await
+            .is_err()
+    );
+    assert!(
+        client
+            .cancel_elastic_yield_scheduled_window("clu_p0a_1", "../escape")
+            .await
+            .is_err()
+    );
+    assert!(
+        client
+            .trigger_elastic_yield_cluster_kill_switch("clu/bad", None, None)
+            .await
+            .is_err()
+    );
+
+    let recorded = calls.lock().unwrap();
+    assert_eq!(recorded.len(), 5);
+    assert_eq!(
+        recorded[0].headers.get("authorization").map(String::as_str),
+        Some("Bearer fwk_yield_sdk_test")
+    );
+    assert_eq!(
+        recorded[1]
+            .headers
+            .get("idempotency-key")
+            .map(String::as_str),
+        Some("idem-win-sdk-1")
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&recorded[1].body).unwrap(),
+        create_payload
+    );
+    assert_eq!(
+        recorded[3]
+            .headers
+            .get("idempotency-key")
+            .map(String::as_str),
+        Some("idem-ks-sdk-1")
+    );
+    assert_eq!(
+        recorded[3]
+            .headers
+            .get("content-length")
+            .map(String::as_str),
+        Some("0")
+    );
+    assert!(recorded[3].body.is_empty());
+    assert_eq!(
+        recorded[4]
+            .headers
+            .get("idempotency-key")
+            .map(String::as_str),
+        Some("idem-ks-sdk-2")
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&recorded[4].body).unwrap(),
+        json!({"reason": "owner job priority"})
+    );
+}

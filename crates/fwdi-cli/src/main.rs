@@ -2427,7 +2427,7 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
         }
         Commands::Yield { action } => {
             let client = build_client(&cli, &stored)?;
-            platform_cmds::handle_yield(&client, action).await?
+            platform_cmds::handle_yield(&client, action, idem_key.as_deref()).await?
         }
         Commands::Pods { action } => {
             let client = build_client(&cli, &stored)?;
@@ -2958,6 +2958,34 @@ mod tests {
                 "approve",
             ],
             &["fwdi", "audit", "export", "--export-format", "csv"],
+            &["fwdi", "yield", "windows", "list", "clu_p0a_1"],
+            &[
+                "fwdi",
+                "yield",
+                "windows",
+                "create",
+                "clu_p0a_1",
+                "--spec",
+                r#"{"startAt":"2026-12-31T22:00:00Z","endAt":"2027-01-01T06:00:00Z","gpuCount":8}"#,
+            ],
+            &["fwdi", "yield", "windows", "cancel", "clu_p0a_1", "win_01"],
+            &["fwdi", "yield", "kill-switch", "clu_p0a_1"],
+            &[
+                "fwdi",
+                "yield",
+                "kill-switch",
+                "clu_p0a_1",
+                "--reason",
+                "urgent owner workload",
+            ],
+            &[
+                "fwdi",
+                "yield",
+                "kill-switch",
+                "clu_p0a_1",
+                "--spec",
+                r#"{"reason":"maintenance"}"#,
+            ],
         ];
 
         for argv in cases {
@@ -3660,5 +3688,70 @@ mod tests {
         ])
         .expect("parse --target-region with subcommand --region");
         assert_eq!(parsed.target_region.as_deref(), Some("us-central1"));
+    }
+
+    #[test]
+    fn load_json_arg_supports_inline_plain_path_and_at_file_prefix() {
+        let inline = load_json_arg(r#"{"gpuCount":8}"#).expect("inline json");
+        assert_eq!(inline["gpuCount"], 8);
+
+        let path = std::env::temp_dir().join(format!(
+            "fwdi_load_json_arg_test_{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, r#"{"skuId":"b200","gpuCount":16}"#).unwrap();
+
+        let from_plain = load_json_arg(path.to_str().unwrap()).expect("plain path");
+        assert_eq!(from_plain["skuId"], "b200");
+
+        let at_ref = format!("@{}", path.display());
+        let from_at = load_json_arg(&at_ref).expect("@file path");
+        assert_eq!(from_at["gpuCount"], 16);
+
+        let _ = std::fs::remove_file(&path);
+
+        assert!(load_json_arg("").is_err());
+        assert!(load_json_arg("@").is_err());
+        assert!(load_json_arg("@   ").is_err());
+        assert!(load_json_arg("{not-valid").is_err());
+    }
+
+    #[test]
+    fn yield_windows_and_kill_switch_appear_in_exported_cli_schema() {
+        let doc = schema::export_cli_schema();
+        let yield_cmd = doc["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "yield")
+            .expect("yield command in schema");
+        let yield_subs = yield_cmd["subcommands"].as_array().unwrap();
+
+        let windows_cmd = yield_subs
+            .iter()
+            .find(|c| c["name"] == "windows")
+            .expect("yield windows subcommand in schema");
+        let win_names: Vec<&str> = windows_cmd["subcommands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["name"].as_str())
+            .collect();
+        assert!(win_names.contains(&"list"));
+        assert!(win_names.contains(&"create"));
+        assert!(win_names.contains(&"cancel"));
+
+        let ks_cmd = yield_subs
+            .iter()
+            .find(|c| c["name"] == "kill-switch")
+            .expect("yield kill-switch subcommand in schema");
+        let ks_longs: Vec<&str> = ks_cmd["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["long"].as_str())
+            .collect();
+        assert!(ks_longs.contains(&"reason"));
+        assert!(ks_longs.contains(&"spec"));
     }
 }

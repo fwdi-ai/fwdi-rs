@@ -144,7 +144,40 @@ async fn shared_phase_b_conformance_suite_passes_all_vectors() {
     let suite: ConformanceSuite = serde_json::from_str(raw).unwrap();
     assert!(suite.vectors.len() >= 20);
     assert!(!CONTRACT_VERSION.is_empty());
-    assert!(CONTRACT_OPERATIONS.len() >= 500);
+    assert!(CONTRACT_OPERATIONS.len() >= 596);
+    for (op_id, method, path) in [
+        (
+            "listElasticYieldScheduledWindows",
+            "GET",
+            "/v1/exchange/elastic-yield/clusters/{cluster_id}/windows",
+        ),
+        (
+            "createElasticYieldScheduledWindow",
+            "POST",
+            "/v1/exchange/elastic-yield/clusters/{cluster_id}/windows",
+        ),
+        (
+            "cancelElasticYieldScheduledWindow",
+            "DELETE",
+            "/v1/exchange/elastic-yield/clusters/{cluster_id}/windows/{window_id}",
+        ),
+        (
+            "triggerElasticYieldClusterKillSwitch",
+            "POST",
+            "/v1/exchange/elastic-yield/clusters/{cluster_id}/kill-switch",
+        ),
+    ] {
+        let meta = fwdi_client::find_contract_operation(op_id)
+            .unwrap_or_else(|| panic!("missing contract operation {op_id}"));
+        assert_eq!(meta.method, method, "method mismatch for {op_id}");
+        assert_eq!(meta.path, path, "path mismatch for {op_id}");
+        assert_eq!(meta.host, "bff.fwdi.ai", "host mismatch for {op_id}");
+        assert_eq!(
+            meta.host_target,
+            HostTarget::Grid,
+            "host_target mismatch for {op_id}"
+        );
+    }
 
     for vec in suite.vectors {
         if vec.category == "security" {
