@@ -588,9 +588,12 @@ pub struct CreatePodArgs {
     /// Inline JSON object or path to a JSON spec file (merged with explicit flags)
     #[arg(long)]
     pub spec: Option<String>,
-    /// OCI container image reference
+    /// OCI or Forward Fast Image (`fwdi://img_...`) container image reference
     #[arg(long)]
     pub image: Option<String>,
+    /// Forward Fast Image (RAFS v6) resolution policy: prefer (default), require, or oci_only
+    #[arg(long, value_parser = ["prefer", "require", "oci_only"])]
+    pub fast_image_policy: Option<String>,
     /// Optional Compute Pod name
     #[arg(long)]
     pub name: Option<String>,
@@ -1943,6 +1946,9 @@ pub fn build_create_compute_pod_payload(
             return Err(ClientError::Config("--image cannot be empty".to_string()));
         }
         map.insert("image".to_string(), serde_json::json!(cleaned));
+    }
+    if let Some(policy) = pod_args.fast_image_policy.as_deref() {
+        map.insert("fastImagePolicy".to_string(), serde_json::json!(policy));
     }
     if !map
         .get("image")
