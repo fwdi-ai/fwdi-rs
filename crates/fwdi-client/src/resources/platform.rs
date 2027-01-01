@@ -1504,6 +1504,75 @@ impl ForwardClient {
         .await
     }
 
+    /// List Mode 1B scheduled idle lending windows for a cluster (`GET /v1/exchange/elastic-yield/clusters/{cluster_id}/windows`).
+    pub async fn list_elastic_yield_scheduled_windows(
+        &self,
+        cluster_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        self.op_list_elastic_yield_scheduled_windows(&cid, &[], None)
+            .await
+    }
+
+    /// Create a Mode 1B scheduled idle lending window for a cluster (`POST /v1/exchange/elastic-yield/clusters/{cluster_id}/windows`).
+    pub async fn create_elastic_yield_scheduled_window(
+        &self,
+        cluster_id: &str,
+        body: &serde_json::Value,
+        idem_key: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let opts = RequestOptions {
+            idempotency_key: idem_key.map(ToOwned::to_owned),
+            idempotent: true,
+            ..Default::default()
+        };
+        self.op_create_elastic_yield_scheduled_window(&cid, &[], Some(body), Some(&opts))
+            .await
+    }
+
+    /// Cancel a Mode 1B scheduled idle lending window (`DELETE /v1/exchange/elastic-yield/clusters/{cluster_id}/windows/{window_id}`).
+    pub async fn cancel_elastic_yield_scheduled_window(
+        &self,
+        cluster_id: &str,
+        window_id: &str,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let wid = encode_path_segment(window_id, "window_id")?;
+        self.op_cancel_elastic_yield_scheduled_window(&cid, &wid, &[], None)
+            .await
+    }
+
+    /// Trigger the immediate owner kill-switch for an Elastic Yield cluster (`POST /v1/exchange/elastic-yield/clusters/{cluster_id}/kill-switch`).
+    pub async fn trigger_elastic_yield_cluster_kill_switch(
+        &self,
+        cluster_id: &str,
+        body: Option<&serde_json::Value>,
+        idem_key: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let cid = encode_path_segment(cluster_id, "cluster_id")?;
+        let opts = RequestOptions {
+            idempotency_key: idem_key.map(ToOwned::to_owned),
+            idempotent: true,
+            ..Default::default()
+        };
+        if let Some(payload) = body {
+            self.execute_generated_json(
+                crate::HostTarget::Grid,
+                Method::POST,
+                &format!("/v1/exchange/elastic-yield/clusters/{cid}/kill-switch"),
+                &[],
+                Some(payload),
+                true,
+                Some(&opts),
+            )
+            .await
+        } else {
+            self.op_trigger_elastic_yield_cluster_kill_switch(&cid, &[], Some(&opts))
+                .await
+        }
+    }
+
     pub async fn list_partner_nodes(&self) -> Result<serde_json::Value, ClientError> {
         self.grid_call(Method::GET, "/v1/exchange/partner-nodes", &[], None, None)
             .await

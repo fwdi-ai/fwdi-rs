@@ -205,7 +205,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Parse an inline JSON object/array string OR read a JSON file from disk.
+/// Parse an inline JSON object/array string OR read a JSON file from disk (`path` or `@path`).
 pub fn load_json_arg(raw_or_path: &str) -> Result<serde_json::Value, ClientError> {
     let trimmed = raw_or_path.trim();
     if trimmed.is_empty() {
@@ -217,10 +217,16 @@ pub fn load_json_arg(raw_or_path: &str) -> Result<serde_json::Value, ClientError
         return serde_json::from_str(trimmed)
             .map_err(|e| ClientError::Config(format!("Invalid inline JSON: {e}")));
     }
-    let text = std::fs::read_to_string(trimmed)
-        .map_err(|e| ClientError::Config(format!("Failed reading JSON file {trimmed:?}: {e}")))?;
+    let path = trimmed.strip_prefix('@').unwrap_or(trimmed).trim();
+    if path.is_empty() {
+        return Err(ClientError::Config(
+            "JSON file path cannot be empty".to_string(),
+        ));
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| ClientError::Config(format!("Failed reading JSON file {path:?}: {e}")))?;
     serde_json::from_str(&text)
-        .map_err(|e| ClientError::Config(format!("Invalid JSON in file {trimmed:?}: {e}")))
+        .map_err(|e| ClientError::Config(format!("Invalid JSON in file {path:?}: {e}")))
 }
 
 /// Parse `key=value` CLI label arguments.

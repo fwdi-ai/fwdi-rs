@@ -67,14 +67,14 @@ async fn fwdi_api_catalog_validation_host_guard_and_mapped_commands_work_end_to_
     let (grid_url, grid_log) = spawn_echo_server().await;
     let (api_url, api_log) = spawn_echo_server().await;
 
-    // 1. Version embeds contract version, SHA-256, and >= 500 canonical operations
+    // 1. Version embeds contract version, SHA-256, and >= 596 canonical operations
     let out = Command::new(fwdi_bin()).arg("version").output().unwrap();
     assert_eq!(out.status.code(), Some(0));
     let ver: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(ver["operationCount"].as_u64().unwrap() >= 500);
+    assert!(ver["operationCount"].as_u64().unwrap() >= 596);
     assert_eq!(ver["contractSha256"].as_str().unwrap().len(), 64);
 
-    // 2. `fwdi api --list` & `--describe`
+    // 2. `fwdi api --list` & `--describe` (including Mode 1B windows & kill-switch)
     let out = Command::new(fwdi_bin())
         .args(["api", "--list", "--area", "reservations"])
         .output()
@@ -91,6 +91,30 @@ async fn fwdi_api_catalog_validation_host_guard_and_mapped_commands_work_end_to_
     let desc_doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(desc_doc["method"], "GET");
     assert_eq!(desc_doc["path"], "/v1/clusters/{cluster_id}/addons");
+
+    let out = Command::new(fwdi_bin())
+        .args(["api", "--describe", "createElasticYieldScheduledWindow"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let win_desc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(win_desc["method"], "POST");
+    assert_eq!(
+        win_desc["path"],
+        "/v1/exchange/elastic-yield/clusters/{cluster_id}/windows"
+    );
+
+    let out = Command::new(fwdi_bin())
+        .args(["api", "--describe", "triggerElasticYieldClusterKillSwitch"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let ks_desc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ks_desc["method"], "POST");
+    assert_eq!(
+        ks_desc["path"],
+        "/v1/exchange/elastic-yield/clusters/{cluster_id}/kill-switch"
+    );
 
     // 3. Missing required path parameter fails closed with usage exit code 2
     let out = Command::new(fwdi_bin())
