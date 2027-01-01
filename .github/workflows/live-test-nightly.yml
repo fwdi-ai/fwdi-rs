@@ -1,0 +1,61 @@
+name: Nightly Live-TEST Parity (fwdi-rs)
+
+on:
+  schedule:
+    - cron: "35 6 * * *" # 06:35 UTC daily
+  workflow_dispatch:
+    inputs:
+      require_all_scopes:
+        description: Fail if the TEST service account lacks any expanded read-only scope
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fwdi-rs-live-test-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-candidate:
+    if: github.repository == 'fwdi-ai/fwdi-rs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restrict nightly qualification to accepted branches
+        run: test "$GITHUB_REF" = refs/heads/test || test "$GITHUB_REF" = refs/heads/main
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - name: Cache Cargo registry & target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-nightly-live-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-nightly-live-test-${{ runner.os }}-${{ runner.arch }}-
+      - name: Build candidate fwdi CLI binary
+        run: cargo build --locked --package fwdi-cli
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cli
+          path: target/debug/fwdi
+          if-no-files-found: error
+          retention-days: 1
+
+  qualify:
+    needs: build-candidate
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/qualify-test.yml
+    with:
+      require_all_scopes: ${{ inputs.require_all_scopes == true }}
