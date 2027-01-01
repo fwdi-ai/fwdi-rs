@@ -17,7 +17,7 @@ base64.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 flate2.workspace = true
-fwdi-client = { version = "0.3.9", path = "../fwdi-client" }
+fwdi-client = { version = "0.4.0", path = "../fwdi-client" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
