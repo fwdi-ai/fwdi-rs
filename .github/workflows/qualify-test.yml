@@ -2,6 +2,12 @@ name: Qualify candidate in TEST
 
 on:
   workflow_call:
+    inputs:
+      require_all_scopes:
+        description: Fail if the TEST service account lacks any expanded read-only scope
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,12 +19,16 @@ jobs:
     timeout-minutes: 8
     environment: sdk-live-test
     steps:
-      - name: Require the release workflow at the same ref
+      - name: Require an authorized caller workflow at the same ref
         env:
           CALLER: ${{ github.workflow_ref }}
         run: |
           test "$GITHUB_REPOSITORY" = "fwdi-ai/fwdi-rs"
-          test "$CALLER" = "$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+          case "$CALLER" in
+            "$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"|\
+            "$GITHUB_REPOSITORY/.github/workflows/live-test-nightly.yml@$GITHUB_REF") ;;
+            *) echo "Unauthorized caller workflow" >&2; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -30,6 +40,7 @@ jobs:
         env:
           FWDI_TEST_CLIENT_ID: ${{ vars.FWDI_TEST_CLIENT_ID }}
           FWDI_TEST_AUTH_URL: ${{ vars.FWDI_TEST_AUTH_URL }}
+          FWDI_TEST_REQUIRE_ALL_SCOPES: ${{ (inputs.require_all_scopes || vars.FWDI_TEST_REQUIRE_ALL_SCOPES == '1') && '1' || '0' }}
         run: |
           chmod +x candidate/fwdi
           bash scripts/live-test.sh candidate/fwdi

@@ -4,8 +4,10 @@ mod clusters_cmd;
 mod command_map;
 mod commands;
 mod config;
+mod fast_image_spec;
 #[allow(dead_code)]
 mod fwdi_bench;
+mod images_cmd;
 mod output;
 mod platform_cmds;
 mod schema;
@@ -2429,6 +2431,10 @@ async fn run(cli: Cli) -> Result<CommandOutcome, ClientError> {
             let client = build_client(&cli, &stored)?;
             platform_cmds::handle_yield(&client, action, idem_key.as_deref()).await?
         }
+        Commands::Image { action } => {
+            let client = build_client(&cli, &stored)?;
+            images_cmd::handle_image_action(&client, action, idem_key.as_deref()).await?
+        }
         Commands::Pods { action } => {
             let client = build_client(&cli, &stored)?;
             platform_cmds::handle_pods(&client, action, idem_key.as_deref()).await?
@@ -2985,6 +2991,61 @@ mod tests {
                 "clu_p0a_1",
                 "--spec",
                 r#"{"reason":"maintenance"}"#,
+            ],
+            &[
+                "fwdi",
+                "image",
+                "build",
+                ".",
+                "-f",
+                "Dockerfile",
+                "-t",
+                "docling:v1",
+                "--config",
+                "fwdi.image.toml",
+                "--profile-boot",
+                "--prewarm",
+                "gcp-l4-1g",
+                "--compression",
+                "fast_boot",
+                "--build-arg",
+                "CUDA=12.8",
+                "--secret",
+                "id=pypi,src=/tmp/pypi.tok",
+                "--no-follow",
+            ],
+            &["fwdi", "images", "build", ".", "--no-profile-boot"],
+            &[
+                "fwdi",
+                "image",
+                "convert",
+                "ghcr.io/example/app:v1",
+                "--image-pull-secret",
+                "regcred",
+                "--profile-boot",
+                "--compression",
+                "balanced",
+            ],
+            &["fwdi", "image", "inspect", "img_01j123"],
+            &["fwdi", "image", "bases"],
+            &["fwdi", "image", "list"],
+            &[
+                "fwdi",
+                "image",
+                "replicate",
+                "img_01j123",
+                "--regions",
+                "us-central1,europe-west4",
+            ],
+            &["fwdi", "image", "delete", "img_01j123"],
+            &[
+                "fwdi",
+                "pods",
+                "create",
+                "--image",
+                "fwdi://img_01j123",
+                "--fast-image-policy",
+                "require",
             ],
         ];
 

@@ -1,10 +1,20 @@
 pub mod ai;
 pub mod clusters_ext;
 pub mod identity;
+pub mod images;
 pub mod infra;
 pub mod platform;
 pub mod types;
 
+pub use images::{
+    BootProfileSpec, BuildLogEvent, BuildLogStream, BuildSecretSpec, CompressionProfile,
+    ConvertImageRequest, ConvertImageResponse, CreateImageBuildRequest, CreateImageBuildResponse,
+    CuratedBaseImage, CuratedBaseImageListResponse, DeleteImageResponse, ExternalWeightModelSpec,
+    FastImageListResponse, FastImagePolicy, FastImageRecord, ImageBuildRecord, ImagesResource,
+    ListImagesQuery, PrewarmReadinessProbeSpec, PrewarmSnapshotStatus, PrewarmSpec,
+    RegionalRafsStatus, ReplicateImageRequest, ReplicateImageResponse, StartImageBuildRequest,
+    WeightPreloadMode,
+};
 pub use types::{
     ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest, CreateKeyRequest,
     CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, CreateVolumeRequest,

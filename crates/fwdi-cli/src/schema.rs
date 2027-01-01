@@ -96,6 +96,7 @@ mod tests {
         assert!(names.contains(&"compute"));
         assert!(names.contains(&"scheduler"));
         assert!(names.contains(&"inference"));
+        assert!(names.contains(&"image"));
         assert!(names.contains(&"service-accounts"));
         assert!(!names.contains(&"_cli-schema"));
     }

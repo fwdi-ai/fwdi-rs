@@ -160,6 +160,9 @@ const PREFERRED_ARRAY_KEYS: &[&str] = &[
     "delegations",
     "reservations",
     "windows",
+    "images",
+    "bases",
+    "builds",
 ];
 
 fn format_table(value: &Value) -> String {

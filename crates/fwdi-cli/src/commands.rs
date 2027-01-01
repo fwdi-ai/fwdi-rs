@@ -1,3 +1,4 @@
+use crate::images_cmd::ImageAction;
 use crate::output::OutputFormat;
 use crate::platform_cmds::{
     ArchitectAction, CapabilitiesAction, EnvAction, EvaluatorsAction, GrantsAction,
@@ -376,6 +377,12 @@ pub enum Commands {
     Yield {
         #[command(subcommand)]
         action: YieldAction,
+    },
+    /// Build, convert, inspect, list, replicate, and manage Forward Fast Images (RAFS v6)
+    #[command(alias = "images")]
+    Image {
+        #[command(subcommand)]
+        action: ImageAction,
     },
     /// Manage GPU Compute Pods, ports, SSH tokens, and remote execution
     Pods {
