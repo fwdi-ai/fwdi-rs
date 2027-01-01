@@ -1049,3 +1049,372 @@ fn model_factory_cli_eval_score_and_train_deploy_wire_full_contracts() {
     assert!(reqs[2].contains(r#""volumeMounts""#), "req2={}", reqs[2]);
     assert!(reqs[2].contains("vol_abc"), "req2={}", reqs[2]);
 }
+
+#[test]
+fn binary_yield_windows_and_kill_switch_enforce_wire_contracts() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let cap_bg = Arc::clone(&captured);
+
+    let srv = std::thread::spawn(move || {
+        // Expect 8 HTTP requests:
+        // 1. windows list (json)
+        // 2. windows list (table)
+        // 3. windows create (inline --spec + idempotency key)
+        // 4. windows create (@file --spec)
+        // 5. windows cancel
+        // 6. kill-switch (no body + idempotency key)
+        // 7. kill-switch (--reason)
+        // 8. kill-switch (--spec @file + --reason override)
+        // 9. kill-switch HTTP 422 error path
+        for idx in 0..9 {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 8192];
+            let header_end;
+            loop {
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    header_end = pos + 4;
+                    let head = String::from_utf8_lossy(&raw[..pos]);
+                    let content_len = head
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            if k.eq_ignore_ascii_case("content-length") {
+                                v.trim().parse::<usize>().ok()
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or(0);
+                    while raw.len() < header_end + content_len {
+                        let m = sock.read(&mut buf).unwrap_or(0);
+                        if m == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..m]);
+                    }
+                    break;
+                }
+            }
+            let req_text = String::from_utf8_lossy(&raw).to_string();
+            cap_bg.lock().unwrap().push(req_text);
+
+            let (status, reason, body) = match idx {
+                0 | 1 => (
+                    200,
+                    "OK",
+                    r#"{"windows":[{"windowId":"win_01","clusterId":"clu_p0a_01","status":"scheduled","gpuCount":8,"skuId":"b200"}]}"#,
+                ),
+                2 | 3 => (
+                    200,
+                    "OK",
+                    r#"{"windowId":"win_02","clusterId":"clu_p0a_01","status":"scheduled","gpuCount":8,"skuId":"b200"}"#,
+                ),
+                4 => (
+                    200,
+                    "OK",
+                    r#"{"windowId":"win_02","clusterId":"clu_p0a_01","status":"cancelled"}"#,
+                ),
+                5..=7 => (
+                    200,
+                    "OK",
+                    r#"{"clusterId":"clu_p0a_01","tenantId":"org_owner_1","elasticYieldDisabled":true,"lendingLimitSetTo":0,"cancelledWindowIds":["win_01"],"killSwitchActivatedAt":"2026-12-31T18:10:00Z"}"#,
+                ),
+                _ => (
+                    422,
+                    "Unprocessable Entity",
+                    r#"{"error":{"code":"VALIDATION_ERROR","message":"Sovereign cluster cannot enable Elastic Yield"}}"#,
+                ),
+            };
+            let resp = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = sock.write_all(resp.as_bytes());
+        }
+    });
+
+    let grid_url = format!("http://{addr}");
+    let tmp_dir = std::env::temp_dir().join(format!("fwdi_yield_cli_test_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let win_spec_path = tmp_dir.join("window.json");
+    std::fs::write(
+        &win_spec_path,
+        r#"{"startAt":"2027-01-02T00:00:00Z","endAt":"2027-01-02T08:00:00Z","gpuCount":16,"skuId":"b200"}"#,
+    )
+    .unwrap();
+    let ks_spec_path = tmp_dir.join("kill_switch.json");
+    std::fs::write(&ks_spec_path, r#"{"operator":"oncall","reason":"initial"}"#).unwrap();
+
+    // 1. `fwdi yield windows list` (JSON output)
+    let out_list = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_GRID_TOKEN", "grid_tok_yield")
+        .env("FWDI_API_KEY", "fwk_inf_unused")
+        .args(["yield", "windows", "list", "clu_p0a_01"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_list.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out_list.stderr)
+    );
+    let list_json: serde_json::Value = serde_json::from_slice(&out_list.stdout).unwrap();
+    assert_eq!(list_json["windows"][0]["windowId"], "win_01");
+
+    // 2. `fwdi yield windows list -o table`
+    let out_table = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args([
+            "--output",
+            "table",
+            "--fields",
+            "windowId,status",
+            "yield",
+            "windows",
+            "list",
+            "clu_p0a_01",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out_table.status.code(), Some(0));
+    let table_txt = String::from_utf8_lossy(&out_table.stdout);
+    assert!(table_txt.contains("win_01"), "table={table_txt}");
+    assert!(table_txt.contains("scheduled"), "table={table_txt}");
+
+    // 3. `fwdi yield windows create` with inline --spec & --idempotency-key
+    let out_create_inline = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args([
+            "--idempotency-key",
+            "idem-win-cli-1",
+            "yield",
+            "windows",
+            "create",
+            "clu_p0a_01",
+            "--spec",
+            r#"{"startAt":"2026-12-31T22:00:00Z","endAt":"2027-01-01T06:00:00Z","gpuCount":8,"skuId":"b200"}"#,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_create_inline.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out_create_inline.stderr)
+    );
+    let created_doc: serde_json::Value = serde_json::from_slice(&out_create_inline.stdout).unwrap();
+    assert_eq!(created_doc["windowId"], "win_02");
+
+    // 4. `fwdi yield windows create` with @file --spec
+    let at_win_spec = format!("@{}", win_spec_path.display());
+    let out_create_file = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args([
+            "yield",
+            "windows",
+            "create",
+            "clu_p0a_01",
+            "--spec",
+            &at_win_spec,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_create_file.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out_create_file.stderr)
+    );
+
+    // 5. `fwdi yield windows cancel`
+    let out_cancel = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args(["yield", "windows", "cancel", "clu_p0a_01", "win_02"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_cancel.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out_cancel.stderr)
+    );
+    let cancel_doc: serde_json::Value = serde_json::from_slice(&out_cancel.stdout).unwrap();
+    assert_eq!(cancel_doc["status"], "cancelled");
+
+    // 6. `fwdi yield kill-switch` (empty body + idempotency key)
+    let out_ks_bare = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_GRID_TOKEN", "grid_tok_yield")
+        .args([
+            "--idempotency-key",
+            "idem-ks-cli-1",
+            "yield",
+            "kill-switch",
+            "clu_p0a_01",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_ks_bare.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out_ks_bare.stderr)
+    );
+    let ks_doc: serde_json::Value = serde_json::from_slice(&out_ks_bare.stdout).unwrap();
+    assert_eq!(ks_doc["elasticYieldDisabled"], true);
+
+    // 7. `fwdi yield kill-switch --reason`
+    let out_ks_reason = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args([
+            "yield",
+            "kill-switch",
+            "clu_p0a_01",
+            "--reason",
+            "urgent owner training run",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_ks_reason.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out_ks_reason.stderr)
+    );
+
+    // 8. `fwdi yield kill-switch --spec @file --reason override`
+    let at_ks_spec = format!("@{}", ks_spec_path.display());
+    let out_ks_merge = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args([
+            "yield",
+            "kill-switch",
+            "clu_p0a_01",
+            "--spec",
+            &at_ks_spec,
+            "--reason",
+            "override reason",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_ks_merge.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out_ks_merge.stderr)
+    );
+
+    // 9. Server error (HTTP 422) propagates non-zero exit code & structured error JSON on stderr
+    let out_422 = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args(["yield", "kill-switch", "clu_p0b_sovereign"])
+        .output()
+        .unwrap();
+    assert_ne!(out_422.status.code(), Some(0));
+    let err_doc: serde_json::Value = serde_json::from_slice(&out_422.stderr).unwrap();
+    assert_eq!(err_doc["errorDetail"]["httpStatus"], 422);
+
+    // 10. Client-side fail-closed validation (no HTTP calls sent)
+    let out_bad_spec = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args([
+            "yield",
+            "windows",
+            "create",
+            "clu_p0a_01",
+            "--spec",
+            "[1,2,3]",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out_bad_spec.status.code(), Some(2));
+
+    let out_empty_reason = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_yield_key")
+        .args(["yield", "kill-switch", "clu_p0a_01", "--reason", "   "])
+        .output()
+        .unwrap();
+    assert_eq!(out_empty_reason.status.code(), Some(2));
+
+    let out_traversal = Command::new(env!("CARGO_BIN_EXE_fwdi"))
+        .env("FWDI_GRID_URL", &grid_url)
+        .env("FWDI_API_KEY", "fwk_never_send")
+        .args(["yield", "windows", "cancel", "clu_p0a_01", "../escape"])
+        .output()
+        .unwrap();
+    assert_eq!(out_traversal.status.code(), Some(2));
+
+    srv.join().unwrap();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    let reqs = captured.lock().unwrap();
+    assert_eq!(reqs.len(), 9);
+    assert!(reqs[0].starts_with("GET /v1/exchange/elastic-yield/clusters/clu_p0a_01/windows "));
+    assert!(
+        reqs[0]
+            .to_ascii_lowercase()
+            .contains("authorization: bearer grid_tok_yield")
+    );
+    assert!(reqs[2].starts_with("POST /v1/exchange/elastic-yield/clusters/clu_p0a_01/windows "));
+    assert!(
+        reqs[2]
+            .to_ascii_lowercase()
+            .contains("idempotency-key: idem-win-cli-1")
+    );
+    assert!(reqs[2].contains(r#""gpuCount":8"#));
+    assert!(reqs[3].starts_with("POST /v1/exchange/elastic-yield/clusters/clu_p0a_01/windows "));
+    assert!(reqs[3].contains(r#""gpuCount":16"#));
+    assert!(
+        reqs[4]
+            .starts_with("DELETE /v1/exchange/elastic-yield/clusters/clu_p0a_01/windows/win_02 ")
+    );
+    assert!(
+        reqs[5].starts_with("POST /v1/exchange/elastic-yield/clusters/clu_p0a_01/kill-switch ")
+    );
+    assert!(
+        reqs[5]
+            .to_ascii_lowercase()
+            .contains("idempotency-key: idem-ks-cli-1")
+    );
+    assert!(reqs[5].to_ascii_lowercase().contains("content-length: 0"));
+    assert!(
+        reqs[5]
+            .to_ascii_lowercase()
+            .contains("authorization: bearer grid_tok_yield")
+    );
+    assert!(
+        reqs[6].starts_with("POST /v1/exchange/elastic-yield/clusters/clu_p0a_01/kill-switch ")
+    );
+    assert!(reqs[6].contains(r#""reason":"urgent owner training run""#));
+    assert!(
+        reqs[7].starts_with("POST /v1/exchange/elastic-yield/clusters/clu_p0a_01/kill-switch ")
+    );
+    assert!(reqs[7].contains(r#""operator":"oncall""#));
+    assert!(reqs[7].contains(r#""reason":"override reason""#));
+    assert!(
+        reqs[8]
+            .starts_with("POST /v1/exchange/elastic-yield/clusters/clu_p0b_sovereign/kill-switch ")
+    );
+}

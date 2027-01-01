@@ -372,7 +372,7 @@ pub enum Commands {
         #[command(subcommand)]
         action: WebhooksAction,
     },
-    /// Manage Elastic Yield cluster listings, access requests, reclaim, and partner nodes
+    /// Manage Elastic Yield cluster listings, scheduled windows, kill-switch, reclaim, and partner nodes
     Yield {
         #[command(subcommand)]
         action: YieldAction,

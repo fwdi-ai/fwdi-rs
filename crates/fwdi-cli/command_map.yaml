@@ -1,10 +1,10 @@
 schemaVersion: 1
 contractVersion: 1.0.0-alpha.1
-contractSha256: 51aaedc96c80ac0d5689abd3dcba949e1e853d29c8ad79e1b6c90edb11492e02
+contractSha256: a220a65b3b25aeded602747a3b01dd335908fa3b6f681845b4177c2b4965037a
 totalCommands: 442
-nativeCommands: 178
-mappedCommands: 264
-optionPatches: 60
+nativeCommands: 179
+mappedCommands: 263
+optionPatches: 62
 commands:
 - command: agent cancel
   kind: native
@@ -2684,10 +2684,13 @@ commands:
   area: Workspace & audit
   options:
   - --candidate
+  - --choice
   - --mode
+  - --model
   - --prompt
   - --rubric
-  addedOptions: []
+  addedOptions:
+  - --mode
   replaces: eval score
 - command: files delete
   kind: native
@@ -5118,21 +5121,16 @@ commands:
   confirm: false
   summary: Get Dataset Upload Endpoint
 - command: train deploy
-  kind: api_op
+  kind: native
   area: Workspace & audit
-  method: POST
-  path: /v1/training/jobs/{job_id}:deploy
-  host: grid
-  operation_id: deployJobCheckpoint
-  tool: ''
-  path_params:
-  - job_id
   options:
   - --adapter-name
+  - --gpu-type
   - --mode
   - --step
-  confirm: false
-  summary: Deploy Job Checkpoint
+  addedOptions:
+  - --mode
+  replaces: train deploy
 - command: train events
   kind: api_op
   area: Workspace & audit
@@ -5451,8 +5449,7 @@ commands:
   - --region
   - --spec
   - --volume
-  addedOptions:
-  - --volume
+  addedOptions: []
   replaces: train submit
 - command: tunnel list
   kind: api_op
@@ -5643,7 +5640,8 @@ commands:
   - --name
   - --size-gib
   - --tier
-  addedOptions: []
+  addedOptions:
+  - --tier
   replaces: volumes create
 - command: volumes delete
   kind: native
