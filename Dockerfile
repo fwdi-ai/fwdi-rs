@@ -31,7 +31,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 
 LABEL org.opencontainers.image.title="fwdi" \
       org.opencontainers.image.description="Official Forward Intelligence native Rust CLI" \
-      org.opencontainers.image.url="https://www.forwardintelligence.ai/docs" \
+      org.opencontainers.image.url="https://fwdi.ai/docs" \
       org.opencontainers.image.source="https://github.com/fwdi-ai/fwdi-rs" \
       org.opencontainers.image.licenses="Apache-2.0"
 

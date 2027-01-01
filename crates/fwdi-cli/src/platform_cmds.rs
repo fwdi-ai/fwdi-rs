@@ -467,6 +467,24 @@ pub enum WebhooksAction {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum YieldWindowsAction {
+    /// List Mode 1B scheduled idle lending windows for a cluster
+    List { cluster_id: String },
+    /// Create a Mode 1B scheduled idle lending window from an inline JSON or `@file` spec
+    Create {
+        cluster_id: String,
+        /// Inline JSON object or path/`@path` to a JSON request spec file
+        #[arg(long)]
+        spec: String,
+    },
+    /// Cancel a Mode 1B scheduled idle lending window
+    Cancel {
+        cluster_id: String,
+        window_id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum YieldAction {
     Listings,
     AccessRequestsList,
@@ -484,6 +502,21 @@ pub enum YieldAction {
     },
     ClusterReclaim {
         cluster_id: String,
+        #[arg(long)]
+        spec: Option<String>,
+    },
+    /// Manage Mode 1B scheduled idle lending windows for an Elastic Yield cluster
+    Windows {
+        #[command(subcommand)]
+        action: YieldWindowsAction,
+    },
+    /// Immediately halt Elastic Yield lending, cancel open windows, and trigger reclaim
+    KillSwitch {
+        cluster_id: String,
+        /// Optional audit reason for triggering the cluster kill-switch
+        #[arg(long)]
+        reason: Option<String>,
+        /// Optional inline JSON object or path/`@path` to a JSON request spec file
         #[arg(long)]
         spec: Option<String>,
     },
@@ -1282,6 +1315,7 @@ pub async fn handle_webhooks(
 pub async fn handle_yield(
     client: &ForwardClient,
     action: &YieldAction,
+    idem_key: Option<&str>,
 ) -> Result<serde_json::Value, ClientError> {
     match action {
         YieldAction::Listings => client.list_exchange_listings().await,
@@ -1303,6 +1337,81 @@ pub async fn handle_yield(
             let body = spec.as_deref().map(load_json_arg).transpose()?;
             client
                 .reclaim_elastic_yield_cluster(cluster_id, body.as_ref())
+                .await
+        }
+        YieldAction::Windows { action } => match action {
+            YieldWindowsAction::List { cluster_id } => {
+                client
+                    .list_elastic_yield_scheduled_windows(cluster_id)
+                    .await
+            }
+            YieldWindowsAction::Create { cluster_id, spec } => {
+                let body = load_json_arg(spec)?;
+                if !body.is_object() {
+                    return Err(ClientError::Config(
+                        "Scheduled window --spec must be a JSON object".to_string(),
+                    ));
+                }
+                client
+                    .create_elastic_yield_scheduled_window(cluster_id, &body, idem_key)
+                    .await
+            }
+            YieldWindowsAction::Cancel {
+                cluster_id,
+                window_id,
+            } => {
+                client
+                    .cancel_elastic_yield_scheduled_window(cluster_id, window_id)
+                    .await
+            }
+        },
+        YieldAction::KillSwitch {
+            cluster_id,
+            reason,
+            spec,
+        } => {
+            let body = match (spec.as_deref(), reason.as_deref()) {
+                (None, None) => None,
+                (Some(raw_spec), None) => {
+                    let loaded = load_json_arg(raw_spec)?;
+                    if !loaded.is_object() {
+                        return Err(ClientError::Config(
+                            "Kill-switch --spec must be a JSON object".to_string(),
+                        ));
+                    }
+                    Some(loaded)
+                }
+                (None, Some(raw_reason)) => {
+                    let trimmed = raw_reason.trim();
+                    if trimmed.is_empty() {
+                        return Err(ClientError::Config(
+                            "--reason must be a non-empty string".to_string(),
+                        ));
+                    }
+                    Some(serde_json::json!({ "reason": trimmed }))
+                }
+                (Some(raw_spec), Some(raw_reason)) => {
+                    let trimmed = raw_reason.trim();
+                    if trimmed.is_empty() {
+                        return Err(ClientError::Config(
+                            "--reason must be a non-empty string".to_string(),
+                        ));
+                    }
+                    let mut loaded = load_json_arg(raw_spec)?;
+                    let Some(obj) = loaded.as_object_mut() else {
+                        return Err(ClientError::Config(
+                            "Kill-switch --spec must be a JSON object".to_string(),
+                        ));
+                    };
+                    obj.insert(
+                        "reason".to_string(),
+                        serde_json::Value::String(trimmed.to_string()),
+                    );
+                    Some(loaded)
+                }
+            };
+            client
+                .trigger_elastic_yield_cluster_kill_switch(cluster_id, body.as_ref(), idem_key)
                 .await
         }
         YieldAction::PartnerNodesList => client.list_partner_nodes().await,
