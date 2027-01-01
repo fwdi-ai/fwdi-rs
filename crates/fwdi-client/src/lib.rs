@@ -23,11 +23,18 @@ pub use generated::catalog::{
 };
 pub use generated::types::{HostTarget, SCHEMA_COUNT, TypedEnvelope};
 pub use resources::{
-    ClusterAuditLogsQuery, CreateBatchRequest, CreateFederationRuleRequest, CreateKeyRequest,
-    CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, CreateVolumeRequest,
-    DelegateAgentRunRequest, EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest,
-    ForkSandboxRequest, RotateKeyResult, TrainingVolumeRecord, UpdateServiceAccountRequest,
-    VolumeStorageTier, VolumeStorageTierGroup, validate_cidr, validate_cidr_allowlist,
+    BootProfileSpec, BuildLogEvent, BuildLogStream, BuildSecretSpec, ClusterAuditLogsQuery,
+    CompressionProfile, ConvertImageRequest, ConvertImageResponse, CreateBatchRequest,
+    CreateFederationRuleRequest, CreateImageBuildRequest, CreateImageBuildResponse,
+    CreateKeyRequest, CreateServiceAccountCredentialRequest, CreateServiceAccountRequest,
+    CreateVolumeRequest, CuratedBaseImage, CuratedBaseImageListResponse, DelegateAgentRunRequest,
+    DeleteImageResponse, EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest,
+    ExternalWeightModelSpec, FastImageListResponse, FastImagePolicy, FastImageRecord,
+    ForkSandboxRequest, ImageBuildRecord, ImagesResource, ListImagesQuery,
+    PrewarmReadinessProbeSpec, PrewarmSnapshotStatus, PrewarmSpec, RegionalRafsStatus,
+    ReplicateImageRequest, ReplicateImageResponse, RotateKeyResult, StartImageBuildRequest,
+    TrainingVolumeRecord, UpdateServiceAccountRequest, VolumeStorageTier, VolumeStorageTierGroup,
+    WeightPreloadMode, validate_cidr, validate_cidr_allowlist,
     validate_compute_pod_create_allowlists, validate_compute_pod_tunnel_allowlists,
 };
 pub use streaming::{
@@ -739,17 +746,26 @@ impl ForwardClient {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn execute_stream(
         &self,
         base_url: &str,
         audience: &str,
         method: Method,
         path: &str,
+        query: &[(String, String)],
         body: Option<&serde_json::Value>,
         opts: &RequestOptions,
     ) -> Result<reqwest::Response, ClientError> {
-        let url = Self::build_url(base_url, path, &[])?;
-        let base_headers = self.build_base_headers("text/event-stream", opts);
+        let url = Self::build_url(base_url, path, query)?;
+        let mut base_headers = self.build_base_headers("text/event-stream", opts);
+        if base_url.trim_end_matches('/') == self.grid_base_url
+            && let Some(env_tok) = &self.grant_envelope
+            && let Ok(val) = HeaderValue::from_str(env_tok)
+        {
+            base_headers.insert("x-fwdi-grant-envelope", val);
+        }
+        let token_mgr = self.tokens_for_base(base_url);
         let mut refreshed = false;
         let mut attempt = 0usize;
 
@@ -759,7 +775,7 @@ impl ForwardClient {
                 .http
                 .request(method.clone(), url.clone())
                 .headers(base_headers.clone());
-            if let Some(token) = self.tokens.get_bearer_token(audience, refreshed).await? {
+            if let Some(token) = token_mgr.get_bearer_token(audience, refreshed).await? {
                 req = req.bearer_auth(token);
             }
             if let Some(json_body) = body {
@@ -770,14 +786,30 @@ impl ForwardClient {
 
             let resp = req.send().await?;
             let status = resp.status();
+            let resp_headers = resp.headers().clone();
+            let exec_region = resp_headers
+                .get(EXECUTION_REGION_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(ToString::to_string);
+            let res_mode = resp_headers
+                .get(RESIDENCY_MODE_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(ToString::to_string);
+            if (exec_region.is_some() || res_mode.is_some())
+                && let Ok(mut guard) = self.last_residency.lock()
+            {
+                *guard = Some(ResidencyAuditHeaders {
+                    execution_region: exec_region,
+                    residency_mode: res_mode,
+                });
+            }
             if status.is_success() {
                 return Ok(resp);
             }
 
-            let resp_headers = resp.headers().clone();
             let raw_body = resp.text().await?;
             if status.as_u16() == 401
-                && self.tokens.is_refreshable()
+                && token_mgr.is_refreshable()
                 && !refreshed
                 && attempt < self.max_attempts
             {
@@ -788,6 +820,26 @@ impl ForwardClient {
                 ForwardApiError::from_http(status.as_u16(), &resp_headers, &raw_body).into(),
             );
         }
+    }
+
+    pub(crate) async fn grid_stream(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&serde_json::Value>,
+        opts: &RequestOptions,
+    ) -> Result<reqwest::Response, ClientError> {
+        self.execute_stream(
+            &self.grid_base_url,
+            &self.grid_audience,
+            method,
+            path,
+            query,
+            body,
+            opts,
+        )
+        .await
     }
 
     pub async fn grid_request<T: DeserializeOwned>(
@@ -1297,6 +1349,7 @@ impl ForwardClient {
                 &self.api_audience,
                 Method::POST,
                 "/v1/chat/completions",
+                &[],
                 Some(&payload),
                 &RequestOptions::default(),
             )

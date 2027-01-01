@@ -10,21 +10,27 @@
 //! ```
 
 pub use fwdi_client::{
-    AuthMode, ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream,
-    ChatDeltaMessage, CliExitCode, ClientError, ClusterAuditLogsQuery, CreateBatchRequest,
-    CreateDeploymentRequest, CreateFederationRuleRequest, CreateKeyRequest,
+    AuthMode, BootProfileSpec, BuildLogEvent, BuildLogStream, BuildSecretSpec,
+    ChatCompletionChoiceDelta, ChatCompletionChunk, ChatCompletionStream, ChatDeltaMessage,
+    CliExitCode, ClientError, ClusterAuditLogsQuery, CompressionProfile, ConvertImageRequest,
+    ConvertImageResponse, CreateBatchRequest, CreateDeploymentRequest, CreateFederationRuleRequest,
+    CreateImageBuildRequest, CreateImageBuildResponse, CreateKeyRequest,
     CreateServiceAccountCredentialRequest, CreateServiceAccountRequest, CreateVolumeRequest,
-    DEFAULT_API_BASE_URL, DEFAULT_AUTH_URL, DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH,
-    DelegateAgentRunRequest, DeploymentListResponse, DeploymentRecord,
-    DynamicClientRegistrationResponse, EndpointProbeReport, EndpointProbeResult,
-    EstimateAgentRunRequest, ForkSandboxRequest, ForwardApiError, ForwardClient,
-    ForwardClientConfig, KvOffloadTier, ModelStorageSpec, OAuthTokenResponse, OidcProvider,
-    PkcePair, RequestOptions, RotateKeyResult, SseEvent, SseParser, TrainingVolumeRecord,
-    UpdateDeploymentRequest, UpdateServiceAccountRequest, VolumeStorageTier,
-    VolumeStorageTierGroup, WeightCacheTier, build_localhost_redirect_uri,
-    build_oauth_authorize_url, compute_pkce_s256_challenge, exchange_oauth_authorization_code,
-    generate_oauth_state, generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client,
-    validate_cidr, validate_cidr_allowlist, validate_compute_pod_create_allowlists,
+    CuratedBaseImage, CuratedBaseImageListResponse, DEFAULT_API_BASE_URL, DEFAULT_AUTH_URL,
+    DEFAULT_GRID_BASE_URL, DEFAULT_K8S_SA_TOKEN_PATH, DelegateAgentRunRequest, DeleteImageResponse,
+    DeploymentListResponse, DeploymentRecord, DynamicClientRegistrationResponse,
+    EndpointProbeReport, EndpointProbeResult, EstimateAgentRunRequest, ExternalWeightModelSpec,
+    FastImageListResponse, FastImagePolicy, FastImageRecord, ForkSandboxRequest, ForwardApiError,
+    ForwardClient, ForwardClientConfig, ImageBuildRecord, ImagesResource, KvOffloadTier,
+    ListImagesQuery, ModelStorageSpec, OAuthTokenResponse, OidcProvider, PkcePair,
+    PrewarmReadinessProbeSpec, PrewarmSnapshotStatus, PrewarmSpec, RegionalRafsStatus,
+    ReplicateImageRequest, ReplicateImageResponse, RequestOptions, RotateKeyResult, SseEvent,
+    SseParser, StartImageBuildRequest, TrainingVolumeRecord, UpdateDeploymentRequest,
+    UpdateServiceAccountRequest, VolumeStorageTier, VolumeStorageTierGroup, WeightCacheTier,
+    WeightPreloadMode, build_localhost_redirect_uri, build_oauth_authorize_url,
+    compute_pkce_s256_challenge, exchange_oauth_authorization_code, generate_oauth_state,
+    generate_pkce_s256, mask_secret, redact_secrets, register_oauth_client, validate_cidr,
+    validate_cidr_allowlist, validate_compute_pod_create_allowlists,
     validate_compute_pod_tunnel_allowlists,
 };
 use serde::Deserialize;
@@ -92,5 +98,19 @@ mod tests {
             vol.storage_tier.unwrap().tier_group(),
             VolumeStorageTierGroup::Standard
         );
+
+        assert_eq!(CompressionProfile::FastBoot.as_str(), "fast_boot");
+        assert_eq!(FastImagePolicy::Require.as_str(), "require");
+        assert_eq!(
+            WeightPreloadMode::GpuHbmParallel.as_str(),
+            "gpu_hbm_parallel"
+        );
+        let build_req = CreateImageBuildRequest {
+            dockerfile: "Dockerfile".to_string(),
+            dockerfile_sha256: "a".repeat(64),
+            context_sha256: "b".repeat(64),
+            ..Default::default()
+        };
+        assert_eq!(build_req.compression_profile, CompressionProfile::FastBoot);
     }
 }
